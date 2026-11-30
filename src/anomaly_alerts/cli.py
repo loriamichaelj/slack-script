@@ -40,9 +40,13 @@ def _hours(value: str) -> frozenset[int]:
     try:
         hours = frozenset(int(part) for part in value.split(","))
     except ValueError:
-        raise argparse.ArgumentTypeError(f"expected hours like 0,6,12,18, got {value!r}") from None
+        raise argparse.ArgumentTypeError(
+            f"expected hours like 0,6,12,18, got {value!r}"
+        ) from None
     if not hours or any(h < 0 or h > 23 for h in hours):
-        raise argparse.ArgumentTypeError(f"hours must be between 0 and 23, got {value!r}")
+        raise argparse.ArgumentTypeError(
+            f"hours must be between 0 and 23, got {value!r}"
+        )
     return hours
 
 
@@ -76,8 +80,14 @@ def _parse(argv) -> argparse.Namespace:
         "as 0,6,12,18, and otherwise exit quietly. For a host whose cron is in UTC only: schedule "
         "it at every UTC hour that can be one of these, and daylight saving takes care of itself",
     )
-    parser.add_argument("--dry-run", action="store_true", help="print payloads, do not post or save state")
-    parser.add_argument("--only", choices=["aws", "azure", "gcp"], help="run one cloud only")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print payloads, do not post or save state",
+    )
+    parser.add_argument(
+        "--only", choices=["aws", "azure", "gcp"], help="run one cloud only"
+    )
     parser.add_argument("--verbose", action="store_true", help="debug logging")
     return parser.parse_args(argv)
 
@@ -88,7 +98,11 @@ def _webhook_env(cfg: config.Config, is_routine: bool) -> str:
     if is_routine and own:
         if os.environ.get(own):
             return own
-        log.warning("%s is not set; posting the routine report to %s", own, cfg.slack.webhook_env)
+        log.warning(
+            "%s is not set; posting the routine report to %s",
+            own,
+            cfg.slack.webhook_env,
+        )
     return cfg.slack.webhook_env
 
 
@@ -100,24 +114,39 @@ def _shared_publisher(cfg: config.Config, kind: str, dry_run: bool):
     if settings is None:
         return None
     if dry_run:
+
         def preview(report, now):
             message = shared.preview(
-                report, kind=kind, provider=settings.cloud, now=now,
-                expected=settings.clouds, time_zone=settings.time_zone,
+                report,
+                kind=kind,
+                provider=settings.cloud,
+                now=now,
+                expected=settings.clouds,
+                time_zone=settings.time_zone,
             )
             print(json.dumps(message, indent=2, ensure_ascii=False))
+
         return preview
     token = os.environ.get(settings.bot_token_env, "")
     if not token:
-        log.warning("%s is not set; posting the routine report as its own message", settings.bot_token_env)
+        log.warning(
+            "%s is not set; posting the routine report as its own message",
+            settings.bot_token_env,
+        )
         return None
     slack_bot = bot.SlackBot(token, settings.channel)
 
     def publish(report, now):
         shared.publish(
-            slack_bot, report, kind=kind, provider=settings.cloud, now=now,
-            expected=settings.clouds, time_zone=settings.time_zone,
+            slack_bot,
+            report,
+            kind=kind,
+            provider=settings.cloud,
+            now=now,
+            expected=settings.clouds,
+            time_zone=settings.time_zone,
         )
+
     return publish
 
 
@@ -129,7 +158,10 @@ def _alert_threads(cfg: config.Config, dry_run: bool):
         return None
     token = os.environ.get(settings.bot_token_env, "")
     if not token:
-        log.warning("%s is not set; alerts go to the webhook without threads", settings.bot_token_env)
+        log.warning(
+            "%s is not set; alerts go to the webhook without threads",
+            settings.bot_token_env,
+        )
         return None
     return threads.AlertThreads(bot.SlackBot(token, settings.channel))
 
@@ -152,17 +184,23 @@ def main(argv=None) -> int:
         if args.local_hours is not None:
             settings = cfg.slack.shared_message
             if settings is None:
-                raise config.ConfigError("--local-hours needs slack.shared_message, for its time zone")
+                raise config.ConfigError(
+                    "--local-hours needs slack.shared_message, for its time zone"
+                )
             hour = _now().astimezone(ZoneInfo(settings.time_zone)).hour
             if hour not in args.local_hours:
                 log.info(
                     "it is hour %d in %s, not one of %s: nothing to do",
-                    hour, settings.time_zone, sorted(args.local_hours),
+                    hour,
+                    settings.time_zone,
+                    sorted(args.local_hours),
                 )
                 return 0
         is_routine = args.command == "routine"
         if is_routine and args.kind == "cost" and cfg.cost is None:
-            raise config.ConfigError("the cost report needs a cost section in the config")
+            raise config.ConfigError(
+                "the cost report needs a cost section in the config"
+            )
         env_name = _webhook_env(cfg, is_routine)
         webhook = os.environ.get(env_name, "")
         if not webhook and not args.dry_run:
@@ -174,34 +212,54 @@ def main(argv=None) -> int:
         return 2
 
     if args.dry_run:
+
         def post(payload: dict) -> None:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
+
         def post(payload: dict) -> None:
             client.post(webhook, payload)
 
     if is_routine:
         pool = CostProviderPool() if args.kind == "cost" else ProviderPool()
         publish = _shared_publisher(cfg, args.kind, args.dry_run)
-        result = routine.run(args.kind, cfg, pool, post, only=args.only, publish=publish)
+        result = routine.run(
+            args.kind, cfg, pool, post, only=args.only, publish=publish
+        )
         log.info(
             "routine %s complete: %d of %d fetched, %d flagged, %d fetch errors, %d post errors",
-            args.kind, result.checked, result.total, result.anomalies,
-            result.fetch_errors, result.post_errors,
+            args.kind,
+            result.checked,
+            result.total,
+            result.anomalies,
+            result.fetch_errors,
+            result.post_errors,
         )
         return 0 if result.ok else 1
 
     state = StateStore(cfg.state_path, cfg.slack.cooldown_seconds)
     state.load()
     result = pipeline.run(
-        cfg, ProviderPool(), rules, state, post, dry_run=args.dry_run, only=args.only,
+        cfg,
+        ProviderPool(),
+        rules,
+        state,
+        post,
+        dry_run=args.dry_run,
+        only=args.only,
         threads=_alert_threads(cfg, args.dry_run),
     )
     log.info(
         "run complete: %d metrics fetched, %d anomalies, %d posted, %d in cooldown, %d over limit, "
         "%d resolved, %d fetch errors, %d post errors",
-        result.fetched, result.anomalies, result.posted, result.in_cooldown,
-        result.over_limit, result.resolved, result.fetch_errors, result.post_errors,
+        result.fetched,
+        result.anomalies,
+        result.posted,
+        result.in_cooldown,
+        result.over_limit,
+        result.resolved,
+        result.fetch_errors,
+        result.post_errors,
     )
     if not args.dry_run:
         watchdog.ping(result.ok)
