@@ -24,6 +24,7 @@ class ConfigError(Exception):
 _TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit"}
 _SLACK_KEYS = {
     "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
+    "critical_mention",
 }
 _THREAD_KEYS = {"channel", "bot_token_env"}
 _SHARED_KEYS = {"cloud", "clouds", "channel", "bot_token_env", "time_zone"}
@@ -95,6 +96,7 @@ class SlackConfig:
     routine_webhook_env: str | None = None  # routine reports use webhook_env when unset
     shared_message: SharedMessage | None = None  # routine reports share one message when set
     alert_threads: AlertThreads | None = None  # alerts are threads when set
+    critical_mention: str | None = None  # such as <!here> or <@U0123>: added when an alert turns critical
 
 
 @dataclass(frozen=True)
@@ -354,6 +356,18 @@ def _build_shared_message(raw) -> SharedMessage:
     )
 
 
+_MENTION = re.compile(r"^<(?:!here|!channel|@[UW][A-Z0-9]+|!subteam\^[A-Z0-9]+)>$")
+
+
+def _mention(raw: dict) -> str | None:
+    mention = _optional_str(raw, "critical_mention", "slack")
+    if mention is not None and not _MENTION.match(mention):
+        raise ConfigError(
+            f"slack: critical_mention must be <!here>, <!channel>, <@MEMBER_ID> or <!subteam^ID>, got {mention!r}"
+        )
+    return mention
+
+
 def _build_alert_threads(raw) -> AlertThreads:
     label = "slack.alert_threads"
     if not isinstance(raw, dict):
@@ -428,6 +442,7 @@ def load(path: str | Path) -> Config:
             if slack_raw.get("shared_message") is not None
             else None
         ),
+        critical_mention=_mention(slack_raw),
         alert_threads=(
             _build_alert_threads(slack_raw["alert_threads"])
             if slack_raw.get("alert_threads") is not None

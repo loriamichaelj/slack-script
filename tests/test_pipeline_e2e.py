@@ -170,6 +170,7 @@ class FakeThreads:
 
     def __init__(self, fail=False):
         self.calls, self.fail, self.count = [], fail, 0
+        self.mentions, self.opened = [], []
 
     def _maybe_fail(self):
         if self.fail:
@@ -177,13 +178,15 @@ class FakeThreads:
 
     def open(self, fingerprint, payload):
         self._maybe_fail()
+        self.opened.append(payload)
         self.count += 1
         self.calls.append(("open", payload["text"]))
         return f"ts-{self.count}"
 
-    def follow_up(self, fingerprint, ts, anomaly, payload, opened, now, escalated, group=None):
+    def follow_up(self, fingerprint, ts, anomaly, payload, opened, now, escalated, group=None, mention=None):
         self._maybe_fail()
         self.calls.append(("follow_up", ts, escalated, group))
+        self.mentions.append(mention)
 
     def resolve(self, fingerprint, ts, posted, opened, now, group=None):
         self._maybe_fail()

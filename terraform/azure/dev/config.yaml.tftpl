@@ -4,6 +4,7 @@
 slack:
   webhook_env: SLACK_WEBHOOK_URL
   routine_webhook_env: SLACK_ROUTINE_WEBHOOK_URL
+  critical_mention: "<!here>"  # notifies the channel when an alert turns critical
   # The routine reports of every cloud fill in one message. Each job adds its own section.
   shared_message:
     cloud: azure
