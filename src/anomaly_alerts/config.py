@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,7 +22,7 @@ class ConfigError(Exception):
     pass
 
 
-_TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit"}
+_TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences"}
 _SLACK_KEYS = {
     "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
 }
@@ -88,6 +89,15 @@ class ExpectedActor:
 
 
 @dataclass(frozen=True)
+class Silence:
+    """Hold matching alerts until a set time, such as during planned maintenance (ADR 11)."""
+
+    match: str  # a pattern on the alert name, such as audit-* or site-up [example.com]; * is a wildcard
+    until: datetime  # timezone-aware
+    reason: str
+
+
+@dataclass(frozen=True)
 class SlackConfig:
     webhook_env: str = "SLACK_WEBHOOK_URL"
     cooldown_seconds: int = 3600
@@ -115,6 +125,7 @@ class Config:
     alert_state: dict[str, Path | str] = field(default_factory=dict)
     run_every_seconds: int = 300  # how often the alert job runs: metrics with `every` use it
     expected_actors: tuple[ExpectedActor, ...] = ()  # audit alerts from only these are labelled expected
+    silences: tuple[Silence, ...] = ()
 
 
 def parse_duration(value, label: str) -> int:
@@ -400,6 +411,29 @@ def _build_audit(raw) -> tuple[ExpectedActor, ...]:
     return tuple(actors)
 
 
+def _build_silences(raw) -> tuple[Silence, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("silences: must be a list")
+    silences = []
+    for index, entry in enumerate(raw):
+        label = f"silences[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"match", "until", "reason"}:
+            raise ConfigError(f"{label}: needs exactly match, until and reason")
+        match, reason = _optional_str(entry, "match", label), _optional_str(entry, "reason", label)
+        if match is None or reason is None:
+            raise ConfigError(f"{label}: match and reason must be non-empty")
+        until = entry["until"]
+        if isinstance(until, str):
+            try:
+                until = datetime.fromisoformat(until.replace("Z", "+00:00"))
+            except ValueError:
+                raise ConfigError(f"{label}: until must be a time like 2026-12-01T09:00:00Z, got {until!r}") from None
+        if not isinstance(until, datetime) or until.tzinfo is None:
+            raise ConfigError(f"{label}: until must be a time with its zone, like 2026-12-01T09:00:00Z")
+        silences.append(Silence(match=match, until=until, reason=reason))
+    return tuple(silences)
+
+
 def load(path: str | Path) -> Config:
     path = Path(path)
     try:
@@ -459,4 +493,5 @@ def load(path: str | Path) -> Config:
         alert_state=_build_alert_state(raw["alert_state"]) if raw.get("alert_state") is not None else {},
         run_every_seconds=parse_duration(raw.get("run_every", "5m"), "run_every"),
         expected_actors=_build_audit(raw["audit"]) if raw.get("audit") is not None else (),
+        silences=_build_silences(raw["silences"]) if raw.get("silences") is not None else (),
     )

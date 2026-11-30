@@ -47,6 +47,15 @@ state:
 #     - match: seed-admin@my-project.iam.gserviceaccount.com
 #       label: Terraform (SEED)
 
+# Optional. Hold matching alerts until a set time, such as during planned maintenance. `match`
+# is a pattern on the alert name (with its group, such as `site-up [example.com]`), * as a
+# wildcard. `until` needs its time zone; an expired silence is ignored. The heartbeat lists
+# active silences, so none is forgotten.
+# silences:
+#   - match: audit-*
+#     until: 2026-12-01T09:00:00Z
+#     reason: Org IAM migration
+
 actions_file: actions.yaml         # relative to this file
 
 # Applied to every metric unless the metric overrides it.
