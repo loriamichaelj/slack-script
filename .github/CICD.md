@@ -33,7 +33,7 @@ GitHub Actions for this repo, the same on every cloud.
 
 ## Safety defaults
 
-Every action is pinned to a commit SHA, with the version in a comment. Dependabot opens a weekly PR to move them. Every job has a timeout and the narrowest `permissions` it needs, and only the jobs that sign in to a cloud get `id-token: write`. Plan and test runs cancel when a newer commit arrives, while apply and destroy queue per root and are never cancelled.
+Every action is pinned to a commit SHA, with the version in a comment. Dependabot opens a weekly PR to move them. Every job has a timeout and the narrowest `permissions` it needs, and only the jobs that sign in to a cloud get `id-token: write`. Plan and test runs cancel when a newer commit arrives, while apply and destroy queue per root and are never cancelled. Each apply job checks out the latest `dev` when it starts, not the commit that started the run, so an apply that waited for approval never rolls back what merged in the meantime.
 
 ## Adding a root or a cloud
 
