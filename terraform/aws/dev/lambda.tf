@@ -42,3 +42,10 @@ resource "aws_lambda_function" "app" {
 
   depends_on = [aws_cloudwatch_log_group.lambda]
 }
+
+# The schedules invoke the function asynchronously, so a failed run would be retried twice by
+# Lambda itself and could post the same alert again. The next scheduled run picks up instead.
+resource "aws_lambda_function_event_invoke_config" "app" {
+  function_name          = aws_lambda_function.app.function_name
+  maximum_retry_attempts = 0
+}

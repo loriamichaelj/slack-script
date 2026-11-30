@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -22,7 +22,7 @@ class ConfigError(Exception):
     pass
 
 
-_TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences"}
+_TOP_KEYS = {"slack", "state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences"}
 _SLACK_KEYS = {
     "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
     "critical_mention",
@@ -122,9 +122,6 @@ class Config:
     actions_path: Path | None
     metrics: list[MetricSpec]
     cost: CostConfig | None = None  # only routine cost reports need it
-    # Where each cloud's alert job keeps its state, for a heartbeat that covers every cloud.
-    # Empty means the heartbeat reads state_path as the one alert job.
-    alert_state: dict[str, Path | str] = field(default_factory=dict)
     run_every_seconds: int = 300  # how often the alert job runs: metrics with `every` use it
     expected_actors: tuple[ExpectedActor, ...] = ()  # audit alerts from only these are labelled expected
     silences: tuple[Silence, ...] = ()
@@ -392,19 +389,6 @@ def _build_alert_threads(raw) -> AlertThreads:
     return AlertThreads(channel=channel, bot_token_env=_optional_str(raw, "bot_token_env", label) or "SLACK_BOT_TOKEN")
 
 
-def _build_alert_state(raw) -> dict[str, Path | str]:
-    if not isinstance(raw, dict) or not raw:
-        raise ConfigError("alert_state: must map each cloud to the location of its state")
-    states = {}
-    for provider, location in raw.items():
-        if provider not in _SELECTORS:
-            raise ConfigError(f"alert_state: cloud must be one of {sorted(_SELECTORS)}, got {provider!r}")
-        if not isinstance(location, str) or not location.strip():
-            raise ConfigError(f"alert_state: {provider} must be a non-empty location, got {location!r}")
-        states[provider] = _state_location(location.strip())
-    return states
-
-
 def _build_audit(raw) -> tuple[ExpectedActor, ...]:
     if not isinstance(raw, dict) or set(raw) - {"expected_actors"}:
         raise ConfigError("audit: must be a mapping with expected_actors")
@@ -505,7 +489,6 @@ def load(path: str | Path) -> Config:
         actions_path=(path.parent / actions_file) if actions_file else None,
         metrics=metrics,
         cost=_build_cost(raw["cost"]) if raw.get("cost") is not None else None,
-        alert_state=_build_alert_state(raw["alert_state"]) if raw.get("alert_state") is not None else {},
         run_every_seconds=parse_duration(raw.get("run_every", "5m"), "run_every"),
         expected_actors=_build_audit(raw["audit"]) if raw.get("audit") is not None else (),
         silences=_build_silences(raw["silences"]) if raw.get("silences") is not None else (),

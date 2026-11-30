@@ -42,14 +42,6 @@ class RoutineResult:
         return self.post_errors == 0
 
 
-def _alert_state(config: Config, only: str | None) -> dict:
-    """The state to read for each alert job. With no alert_state it is the one state_path,
-    which has no cloud name because the config could not say which cloud wrote it."""
-    if not config.alert_state:
-        return {None: config.state_path}
-    return {p: loc for p, loc in sorted(config.alert_state.items()) if not only or p == only}
-
-
 Publish = Callable[[blocks.Report, datetime], None]
 
 
@@ -79,12 +71,10 @@ def run_heartbeat(
         counts[0] += o.series is not None
         counts[1] += 1
 
-    # Each alert job saves its state file on every run, so the file shows that job is alive too.
-    alert_jobs = {}
-    for provider, location in _alert_state(config, only).items():
-        state = StateStore(location, config.slack.cooldown_seconds)
-        state.load()
-        alert_jobs[provider] = (state.last_saved(), state.alerted_since(now - timedelta(hours=24)))
+    # The alert job saves its state file on every run, so the file shows that job is alive too.
+    state = StateStore(config.state_path, config.slack.cooldown_seconds)
+    state.load()
+    alert_jobs = {None: (state.last_saved(), state.alerted_since(now - timedelta(hours=24)))}
 
     result = RoutineResult(
         checked=len(outcomes) - len(failed),
