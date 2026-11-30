@@ -64,8 +64,13 @@ class FakeResponse(io.BytesIO):
         return False
 
 
-def rdap(date):
+def rdap(date, asked=None):
     def opener(request, timeout):
+        if asked is not None:
+            asked.append(request.full_url)
+        if request.full_url.endswith("dns.json"):
+            return FakeResponse(json.dumps({"services": [[["net"], ["https://n.example/"]],
+                                                         [["com"], ["http://x/", "https://rdap.example/com/v1/"]]]}).encode())
         return FakeResponse(json.dumps({"events": [{"eventAction": "registration", "eventDate": "2020-01-01T00:00:00Z"},
                                                    {"eventAction": "expiration", "eventDate": date}]}).encode())
     return opener
@@ -76,6 +81,11 @@ class DomainTests(unittest.TestCase):
         found = domains.check(["example.com"], 30, NOW, opener=rdap("2026-11-20T00:00:00Z"))
         self.assertEqual((found[0].check, found[0].severity), ("domain expiry", WARNING))
         self.assertIn("22 days", found[0].detail)
+
+    def test_asks_the_registry_named_in_the_bootstrap(self):
+        asked = []
+        domains.check(["example.com"], 30, NOW, opener=rdap("2027-10-08T00:36:52Z", asked))
+        self.assertEqual(asked, ["https://data.iana.org/rdap/dns.json", "https://rdap.example/com/v1/domain/example.com"])
 
     def test_far_expiry_is_quiet(self):
         self.assertEqual(domains.check(["example.com"], 30, NOW, opener=rdap("2027-10-08T00:36:52Z")), [])
