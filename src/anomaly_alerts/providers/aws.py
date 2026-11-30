@@ -110,7 +110,9 @@ class AwsProvider:
             self._clients[region] = self._factory(region)
         return self._clients[region]
 
-    def fetch(self, spec: MetricSpec, start: datetime, end: datetime) -> Series:
+    def fetch(self, spec: MetricSpec, start: datetime, end: datetime) -> Series | list[Series]:
+        if spec.selector.get("group_by"):
+            return self._fetch_grouped(spec, start, end)
         sel = spec.selector
         region = sel["region"]
         dimensions = [
@@ -149,3 +151,65 @@ class AwsProvider:
             points=points,
             console_url=f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#metricsV2:",
         )
+
+    def _fetch_grouped(self, spec: MetricSpec, start: datetime, end: datetime) -> list[Series]:
+        """One Series per value of the group_by dimensions, such as every Lambda function, found
+        with ListMetrics on each run: a new function is watched without a config change."""
+        sel = spec.selector
+        region = sel["region"]
+        group_by = list(sel["group_by"])
+        fixed = {name: str(value) for name, value in (sel.get("dimensions") or {}).items()}
+        wanted = set(group_by) | set(fixed)
+        client = self._client(region)
+        filters = [{"Name": n} for n in group_by] + [{"Name": n, "Value": v} for n, v in fixed.items()]
+        found = []
+        for page in client.get_paginator("list_metrics").paginate(
+            Namespace=sel["namespace"], MetricName=sel["metric"], Dimensions=filters
+        ):
+            for metric in page.get("Metrics", []):
+                dims = {d["Name"]: d["Value"] for d in metric.get("Dimensions", [])}
+                if set(dims) == wanted:  # leave out finer splits, such as by version or alias
+                    found.append(dims)
+        found = found[:500]  # one GetMetricData call
+        if not found:
+            return [self._series(spec, None, [], region)]
+        queries = [
+            {
+                "Id": f"m{i}",
+                "MetricStat": {
+                    "Metric": {"Namespace": sel["namespace"], "MetricName": sel["metric"],
+                               "Dimensions": [{"Name": n, "Value": v} for n, v in dims.items()]},
+                    "Period": spec.period_seconds,
+                    "Stat": sel.get("stat", "Average"),
+                },
+                "ReturnData": True,
+            }
+            for i, dims in enumerate(found)
+        ]
+        points: dict[str, list[Point]] = {q["Id"]: [] for q in queries}
+        for page in client.get_paginator("get_metric_data").paginate(
+            MetricDataQueries=queries, StartTime=start, EndTime=end, ScanBy="TimestampAscending"
+        ):
+            for result in page.get("MetricDataResults", []):
+                points[result["Id"]].extend(
+                    Point(ts, float(value)) for ts, value in zip(result["Timestamps"], result["Values"])
+                )
+        series = []
+        for i, dims in enumerate(found):
+            group = ", ".join(dims[n] for n in group_by)
+            series.append(self._series(spec, group, sorted(points[f"m{i}"], key=lambda p: p.ts), region))
+        return series
+
+    def _series(self, spec: MetricSpec, group: str | None, points: list[Point], region: str) -> Series:
+        sel = spec.selector
+        return Series(
+            provider="aws",
+            resource=group or sel["namespace"],
+            metric=sel["metric"],
+            unit="",
+            scope=region,
+            points=points,
+            console_url=f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#metricsV2:",
+            group=group,
+        )
+
