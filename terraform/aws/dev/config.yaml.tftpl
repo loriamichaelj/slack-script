@@ -69,12 +69,14 @@ metrics:
     direction: spike
     min_abs_change: 30000
 
+  # Errors of every Lambda function in the region, each on its own: a new function is
+  # watched from its first run, with no config change (ADR 14).
   - name: lambda-errors
     provider: aws
     region: ${region}
     namespace: AWS/Lambda
     metric: Errors
-    dimensions: {FunctionName: ${function_name}}
+    group_by: [FunctionName]
     stat: Sum
     category: errors
     direction: spike

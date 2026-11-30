@@ -39,7 +39,7 @@ _TUNING_KEYS = {
 _METRIC_KEYS = _TUNING_KEYS | {"name", "provider"}
 
 _SELECTORS = {
-    "aws": ({"region", "namespace", "metric"}, {"dimensions", "stat"}),
+    "aws": ({"region", "namespace", "metric"}, {"dimensions", "stat", "group_by"}),
     "azure": ({"metric"}, {"resource_id", "resource_type", "scope", "aggregation", "namespace", "filter"}),
     "gcp": ({"project", "metric_type"}, {"filter", "aligner", "reducer", "group_by"}),
 }
