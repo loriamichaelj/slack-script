@@ -80,7 +80,8 @@ def _detect(
             "%s: data gap, only %d of about %d expected points (set fill_missing: zero "
             "if a missing period means zero)", series_name(spec, series), len(points), expected
         )
-    detection = evaluate([p.value for p in points], spec)
+    seasonal = seasonal_baseline(points, spec) if spec.baseline == "seasonal" else None
+    detection = evaluate([p.value for p in points], spec, seasonal)
     if detection is None:
         return None
     end = len(points) - detection.ago
@@ -93,6 +94,24 @@ def _detect(
         window_end=window[-1].ts + timedelta(seconds=spec.period_seconds),
         recent=[p.value for p in points[-RECENT_POINTS:]],
     )
+
+
+SEASON = timedelta(days=7)
+SEASON_SLACK = 6  # periods either side of the same time in an earlier week
+
+
+def seasonal_baseline(points: list[Point], spec: MetricSpec) -> list[float]:
+    """The values at the same time of week as the newest point, in each of the earlier
+    `seasons` weeks, give or take SEASON_SLACK periods."""
+    if not points:
+        return []
+    newest = points[-1].ts
+    slack = timedelta(seconds=spec.period_seconds * SEASON_SLACK)
+    values = []
+    for k in range(1, spec.seasons + 1):
+        center = newest - k * SEASON
+        values += [p.value for p in points if abs(p.ts - center) <= slack]
+    return values
 
 
 @dataclass

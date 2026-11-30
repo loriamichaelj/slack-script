@@ -34,7 +34,7 @@ _SHARED_KEYS = {"cloud", "clouds", "channel", "bot_token_env", "time_zone"}
 _TUNING_KEYS = {
     "category", "direction", "lookback", "period", "detector", "threshold",
     "min_points", "sustained_points", "min_abs_change", "alpha", "fill_missing", "runbook",
-    "severity", "every", "within", "events",
+    "severity", "every", "within", "events", "baseline", "seasons",
 }
 _METRIC_KEYS = _TUNING_KEYS | {"name", "provider"}
 
@@ -240,6 +240,16 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
         raise ConfigError(
             f"{label}: lookback {lookback}s at period {period}s is too short for within {within}"
         )
+    baseline_kind = _choice(merged, "baseline", "rolling", {"rolling", "seasonal"}, label)
+    seasons = _number(merged, "seasons", 4, label, integer=True, minimum=1, maximum=8)
+    if baseline_kind == "seasonal":
+        if not baseline:
+            raise ConfigError(f"{label}: baseline seasonal needs a detector with a baseline, not {detector}")
+        if lookback < seasons * 7 * 86400 + 3600:
+            raise ConfigError(
+                f"{label}: baseline seasonal with {seasons} seasons needs lookback of at least {seasons * 7}d plus "
+                f"an hour, such as {seasons * 7 + 1}d"
+            )
     events = merged.get("events", False)
     if not isinstance(events, bool):
         raise ConfigError(f"{label}: events must be true or false, got {events!r}")
@@ -270,6 +280,8 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
         every_seconds=every,
         within=within,
         events=events,
+        baseline=baseline_kind,
+        seasons=seasons,
         severity=(
             _choice(merged, "severity", None, {WARNING, CRITICAL}, label)
             if merged.get("severity") is not None

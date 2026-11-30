@@ -33,6 +33,8 @@ class MetricSpec:
     every_seconds: int | None = None  # alert runs read it once per this long; None reads every run
     within: int = 1  # fixed limit only: alert when any of the last this many periods breached
     events: bool = False  # an audit metric: look up the log entries behind an alert (ADR 8)
+    baseline: str = "rolling"  # rolling (the lookback before the window) or seasonal (ADR 12)
+    seasons: int = 4  # seasonal: how many earlier weeks make the baseline
 
 
 @dataclass(frozen=True)
