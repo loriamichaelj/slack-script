@@ -32,6 +32,14 @@ defaults:
 
 # Each metric costs about $0.09 a month at a 5 minute schedule. Keep this list to
 # the ones that would change what you do. These watch the function itself.
+# Audit alerts whose every trail entry came from one of these are labelled expected, not hidden (ADR 9).
+audit:
+  expected_actors:
+    - match: assumed-role/seed-admin/*
+      label: Terraform (SEED)
+    - match: assumed-role/dev-deployer/*
+      label: Terraform (DEV)
+
 metrics:
   # The alert job runs every 5 minutes, so one invocation lands in each period. Three empty
   # periods in a row mean the schedule has stopped. One or two missed runs stay quiet.

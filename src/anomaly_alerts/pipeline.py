@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -193,6 +194,7 @@ def run(
     for anomaly in to_send:
         if anomaly.spec.events:
             _attach_events(pool, anomaly)
+            anomaly.expected = expected_by(anomaly, config.expected_actors)
 
     threaded = threads is not None and not dry_run
     payloads = {a.fingerprint: blocks.build_payload(a, actions.steps_for(a, rules)) for a in to_send}
@@ -252,6 +254,22 @@ def _attach_events(pool: ProviderPool, anomaly: Anomaly) -> None:
     log.info("%s: %d log entries found", name, len(anomaly.events))
 
 
+def expected_by(anomaly: Anomaly, actors) -> str | None:
+    """The labels of the expected actors, when every event behind the alert came from one of
+    them. Unknown, unlisted or unread events keep the alert a normal one (ADR 9)."""
+    if not actors or not anomaly.events or anomaly.more_events:
+        return None
+    labels = []
+    for event in anomaly.events:
+        who = event.actor.lower()
+        label = next((a.label for a in actors if fnmatch.fnmatchcase(who, a.match.lower())), None)
+        if label is None:
+            return None
+        if label not in labels:
+            labels.append(label)
+    return ", ".join(labels)
+
+
 def _send_threaded(
     threads: AlertThreads, state: StateStore, anomaly: Anomaly, payload: dict,
     post: Callable[[dict], None], now: datetime,
@@ -268,7 +286,8 @@ def _send_threaded(
             was = open_thread.get("severity")
             group = open_thread.get("group")
             threads.follow_up(
-                fp, open_thread["ts"], anomaly, payload, opened, now, escalated(was, anomaly.severity), group,
+                fp, open_thread["ts"], anomaly, payload, opened, now,
+                escalated(was, anomaly.severity) and not anomaly.expected, group,
             )
             state.update_thread(fp, payload, line=summary_line(anomaly))
             if group:

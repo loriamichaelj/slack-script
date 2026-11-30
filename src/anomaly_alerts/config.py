@@ -21,7 +21,7 @@ class ConfigError(Exception):
     pass
 
 
-_TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every"}
+_TOP_KEYS = {"slack", "state", "alert_state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit"}
 _SLACK_KEYS = {
     "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
 }
@@ -80,6 +80,14 @@ class AlertThreads:
 
 
 @dataclass(frozen=True)
+class ExpectedActor:
+    """Someone whose changes are expected, such as a CI identity (ADR 9)."""
+
+    match: str  # a pattern on the actor, * as a wildcard, case-insensitive
+    label: str  # how the alert names them, such as "Terraform (SEED)"
+
+
+@dataclass(frozen=True)
 class SlackConfig:
     webhook_env: str = "SLACK_WEBHOOK_URL"
     cooldown_seconds: int = 3600
@@ -106,6 +114,7 @@ class Config:
     # Empty means the heartbeat reads state_path as the one alert job.
     alert_state: dict[str, Path | str] = field(default_factory=dict)
     run_every_seconds: int = 300  # how often the alert job runs: metrics with `every` use it
+    expected_actors: tuple[ExpectedActor, ...] = ()  # audit alerts from only these are labelled expected
 
 
 def parse_duration(value, label: str) -> int:
@@ -371,6 +380,26 @@ def _build_alert_state(raw) -> dict[str, Path | str]:
     return states
 
 
+def _build_audit(raw) -> tuple[ExpectedActor, ...]:
+    if not isinstance(raw, dict) or set(raw) - {"expected_actors"}:
+        raise ConfigError("audit: must be a mapping with expected_actors")
+    entries = raw.get("expected_actors") or []
+    if not isinstance(entries, list):
+        raise ConfigError("audit.expected_actors: must be a list")
+    actors = []
+    for index, entry in enumerate(entries):
+        label = f"audit.expected_actors[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"match", "label"}:
+            raise ConfigError(f"{label}: needs exactly match and label")
+        match, name = _optional_str(entry, "match", label), _optional_str(entry, "label", label)
+        if match is None or name is None:
+            raise ConfigError(f"{label}: match and label must be non-empty")
+        if match.strip("*") == "":
+            raise ConfigError(f"{label}: match {match!r} would expect everyone")
+        actors.append(ExpectedActor(match=match, label=name))
+    return tuple(actors)
+
+
 def load(path: str | Path) -> Config:
     path = Path(path)
     try:
@@ -429,4 +458,5 @@ def load(path: str | Path) -> Config:
         cost=_build_cost(raw["cost"]) if raw.get("cost") is not None else None,
         alert_state=_build_alert_state(raw["alert_state"]) if raw.get("alert_state") is not None else {},
         run_every_seconds=parse_duration(raw.get("run_every", "5m"), "run_every"),
+        expected_actors=_build_audit(raw["audit"]) if raw.get("audit") is not None else (),
     )

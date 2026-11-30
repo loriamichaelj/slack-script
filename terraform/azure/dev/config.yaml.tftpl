@@ -34,6 +34,17 @@ defaults:
 # switch: the alert job reads and writes its cooldown state in this storage account every
 # 5 minutes, so the account should always see transactions. If that drops to zero for 15
 # minutes, the schedule has stopped.
+# Audit alerts whose every Activity Log row came from one of these are labelled expected, not
+# hidden (ADR 9). Service principals appear by object ID.
+audit:
+  expected_actors:
+    - match: 63266304-79f2-4feb-87fa-a72b597111e2
+      label: Terraform (SEED)
+    - match: 75eaf7b5-349c-4bbb-8ce6-3f0ed6d20539
+      label: Terraform (DEV)
+    - match: 83c88040-4ff6-4b3f-a1f2-16022dd4170a
+      label: Terraform plan
+
 metrics:
   - name: state-account-transactions
     provider: azure
