@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from . import actions, config, pipeline, routine, runtime, watchdog
 from .cost import CostProviderPool
+from .hygiene import HygienePool
 from .providers import ProviderPool
 from .slack import bot, client, shared, threads
 from .state import StateStore
@@ -71,7 +72,7 @@ def _parse(argv) -> argparse.Namespace:
         "--kind",
         choices=routine.KINDS,
         default="heartbeat",
-        help="routine report to post: heartbeat (default), digest or cost (routine command only)",
+        help="routine report to post: heartbeat (default), digest, cost or hygiene (routine command only)",
     )
     parser.add_argument(
         "--local-hours",
@@ -201,6 +202,10 @@ def main(argv=None) -> int:
             raise config.ConfigError(
                 "the cost report needs a cost section in the config"
             )
+        if is_routine and args.kind == "hygiene" and cfg.hygiene is None:
+            raise config.ConfigError(
+                "the hygiene report needs a hygiene section in the config"
+            )
         env_name = _webhook_env(cfg, is_routine)
         webhook = os.environ.get(env_name, "")
         if not webhook and not args.dry_run:
@@ -221,7 +226,11 @@ def main(argv=None) -> int:
             client.post(webhook, payload)
 
     if is_routine:
-        pool = CostProviderPool() if args.kind == "cost" else ProviderPool()
+        pool = (
+            CostProviderPool()
+            if args.kind == "cost"
+            else HygienePool() if args.kind == "hygiene" else ProviderPool()
+        )
         publish = _shared_publisher(cfg, args.kind, args.dry_run)
         result = routine.run(
             args.kind, cfg, pool, post, only=args.only, publish=publish

@@ -20,7 +20,7 @@ from .state import StateStore
 
 log = logging.getLogger(__name__)
 
-KINDS = ("heartbeat", "digest", "cost")
+KINDS = ("heartbeat", "digest", "cost", "hygiene")
 
 # Digest row statuses, worst first. The order is also the sort order in the message.
 CRITICAL, WARNING, FAILED, LEARNING, OK = "critical", "warning", "failed", "learning", "ok"
@@ -230,7 +230,48 @@ def _post(
         result.posted += 1
 
 
-_RUNNERS = {"heartbeat": run_heartbeat, "digest": run_digest, "cost": run_cost}
+def run_hygiene(
+    config: Config,
+    pool,
+    post: Callable[[dict], None],
+    now: datetime | None = None,
+    *,
+    only: str | None = None,
+    publish: Publish | None = None,
+) -> RoutineResult:
+    """Weekly read-only findings about waste and risk (ADR 13). Needs a hygiene section."""
+    if config.hygiene is None:
+        raise ValueError("the hygiene report needs a hygiene section in the config")
+    from .hygiene import domains as domain_checks
+
+    now = now or datetime.now(UTC)
+    settings = config.hygiene
+    findings, failed, checked = [], [], []
+    for cloud, cloud_settings in sorted(settings.clouds.items()):
+        if only and cloud != only:
+            continue
+        try:
+            findings += pool.get(cloud).check(cloud_settings, settings.days, settings.min_amount)
+            checked.append(cloud)
+        except Exception as exc:  # one cloud's failure must not hide the others
+            log.error("%s: hygiene check failed: %s: %s", cloud, type(exc).__name__, exc)
+            failed.append(cloud)
+    if settings.domains and not only:
+        try:
+            findings += domain_checks.check(settings.domains, settings.domain_warn_days, now)
+            checked.append("domains")
+        except Exception as exc:  # noqa: BLE001
+            log.error("domain expiry check failed: %s: %s", type(exc).__name__, exc)
+            failed.append("domains")
+    result = RoutineResult(
+        checked=len(checked), total=len(checked) + len(failed), anomalies=len(findings), fetch_errors=len(failed)
+    )
+    report = blocks.build_hygiene_report(findings, checked, failed, settings.days)
+    _post(post, report, now, result, "hygiene report", publish)
+    return result
+
+
+_RUNNERS = {"heartbeat": run_heartbeat, "digest": run_digest, "cost": run_cost, "hygiene": run_hygiene}
 
 
 def run(kind: str, *args, **kwargs) -> RoutineResult:

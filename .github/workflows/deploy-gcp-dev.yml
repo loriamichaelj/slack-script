@@ -29,7 +29,7 @@ concurrency:
 env:
   GCP_PROJECT: slack-anomaly-dev
   REGION: us-central1
-  JOBS: anomaly-run routine-heartbeat routine-digest routine-cost
+  JOBS: anomaly-run routine-heartbeat routine-digest routine-cost routine-hygiene
 
 defaults:
   run:
