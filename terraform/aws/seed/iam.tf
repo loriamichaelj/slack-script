@@ -36,7 +36,7 @@ resource "aws_iam_role_policy_attachment" "runtime_logs" {
 }
 
 data "aws_iam_policy_document" "runtime" {
-  # checkov:skip=CKV_AWS_356: CloudWatch metric reads, Cost Explorer and Organizations reads do not support resource-level permissions
+  # checkov:skip=CKV_AWS_356: CloudWatch metric reads, metric filter reads, Cost Explorer and Organizations reads do not support resource-level permissions
   statement {
     sid = "ReadMetrics"
     actions = [
@@ -75,6 +75,20 @@ data "aws_iam_policy_document" "runtime" {
     sid       = "AppBucketList"
     actions   = ["s3:ListBucket"]
     resources = ["arn:aws:s3:::${var.name_prefix}-anomaly-app"]
+  }
+
+  # An audit alert lists the trail entries behind it (ADR 8): the job reads the metric filter
+  # and runs its pattern on the trail's log group (terraform/aws/org). Both reads are free.
+  statement {
+    sid       = "ReadAuditFilters"
+    actions   = ["logs:DescribeMetricFilters"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ReadAuditTrailLogs"
+    actions   = ["logs:FilterLogEvents"]
+    resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/cloudtrail/platform-audit:*"]
   }
 
   # The webhook URLs and the bot token are free SSM SecureString parameters under /anomaly-alerts.

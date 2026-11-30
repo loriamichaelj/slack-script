@@ -110,3 +110,22 @@ resource "google_project_iam_member" "runtime_monitoring" {
   role    = "roles/monitoring.viewer"
   member  = "serviceAccount:${google_service_account.runtime.email}"
 }
+
+# An audit alert lists the log entries behind it (ADR 8): the job reads the log-based
+# metric's filter and lists entries from the org-logs bucket that terraform/gcp/org creates.
+resource "google_project_iam_member" "runtime_logs" {
+  project = var.project_id
+  role    = "roles/logging.viewer"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_project_iam_member" "runtime_org_logs_view" {
+  project = var.project_id
+  role    = "roles/logging.viewAccessor"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  condition {
+    title      = "org-logs bucket only"
+    expression = "resource.name == \"projects/${var.project_id}/locations/global/buckets/org-logs/views/_AllLogs\""
+  }
+}
