@@ -258,3 +258,9 @@ cost:
       provider: azure
       scope: ${subscription_scope}
       budget: ${budget}
+
+# Weekly read-only hygiene report (ADR 13): empty resource groups, and disks, network
+# interfaces and public IPs attached to nothing.
+hygiene:
+  azure:
+    subscription_id: ${subscription_scope}

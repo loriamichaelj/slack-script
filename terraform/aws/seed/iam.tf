@@ -91,6 +91,13 @@ data "aws_iam_policy_document" "runtime" {
     resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/cloudtrail/platform-audit:*"]
   }
 
+  # The weekly hygiene report lists roles nothing has used for a while (ADR 13). Read only.
+  statement {
+    sid       = "ReadRolesForHygiene"
+    actions   = ["iam:ListRoles", "iam:GetRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/*"]
+  }
+
   # The webhook URLs and the bot token are free SSM SecureString parameters under /anomaly-alerts.
   # Terraform only grants the read: the parameters are created by hand (see README.md), because a
   # parameter that Terraform manages would have its value read back into the state file.

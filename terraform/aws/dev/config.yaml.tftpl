@@ -227,3 +227,8 @@ cost:
     - name: aws-main
       provider: aws
       budget: 5
+
+# Weekly read-only hygiene report (ADR 13): IAM roles nothing has used in 90 days.
+hygiene:
+  aws:
+    unused_days: 90

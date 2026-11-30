@@ -29,7 +29,7 @@ concurrency:
 
 env:
   RESOURCE_GROUP: rg-slack-anomaly-dev
-  JOBS: anomaly-run routine-heartbeat routine-digest routine-cost
+  JOBS: anomaly-run routine-heartbeat routine-digest routine-cost routine-hygiene
 
 defaults:
   run:

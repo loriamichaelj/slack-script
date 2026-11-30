@@ -17,6 +17,10 @@ locals {
       schedule = "cron(30 9 * * ? *)"
       input    = { command = "routine", kind = "cost" }
     }
+    "routine-hygiene" = {
+      schedule = "cron(45 9 ? * MON *)" # Mondays, after the cost report
+      input    = { command = "routine", kind = "hygiene" }
+    }
   }
 }
 
