@@ -2,7 +2,28 @@
 
 Adds every active project in the org to the metrics scope of `slack-anomaly-dev`, so the job can read metrics from the whole org through one project. Projects directly under the org and under its top-level folders are included.
 
-Apply this from your machine, not from GitHub. Adding a project to a metrics scope needs Monitoring Admin on both projects, and the GitHub service accounts do not get org-wide roles. Project owners already have it.
+`.github/workflows/tf-apply.yml` applies it when a push to `dev` changes this directory, as `seed-admin` in the `SEED` environment, so each apply waits for your approval. Pull requests get a read-only plan as `tf-planner`. Re-run it by hand (tf apply, target `gcp/org`) when projects are added or removed.
+
+This root reaches beyond the SEED project, so an org admin grants both identities these roles once, outside Terraform:
+
+```bash
+ORG=618554946741
+SA=serviceAccount:seed-admin@slack-anomaly-dev.iam.gserviceaccount.com
+TP=serviceAccount:tf-planner@slack-anomaly-dev.iam.gserviceaccount.com
+for r in roles/browser roles/logging.configWriter roles/monitoring.admin; do  # list projects, org sink, metrics scope
+  gcloud organizations add-iam-policy-binding $ORG --member=$SA --role=$r --condition=None
+done
+for r in roles/browser roles/logging.viewer; do
+  gcloud organizations add-iam-policy-binding $ORG --member=$TP --role=$r --condition=None
+done
+gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$SA --role=roles/observability.editor --condition=None
+gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$TP --role=roles/observability.viewer --condition=None
+gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$TP --role=roles/monitoring.viewer --condition=None
+```
+
+Each billing export dataset in `billing_datasets` also needs `seed-admin` as OWNER and `tf-planner` with `roles/bigquery.metadataViewer` in its access list (BigQuery console: Sharing, Permissions), so they can manage and read the runtime's grant.
+
+To apply by hand instead, from your machine:
 
 ```bash
 cd terraform/gcp/org
