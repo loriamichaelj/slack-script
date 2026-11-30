@@ -1,6 +1,7 @@
 [
   { "cloud": "gcp", "root": "seed", "env": "SEED", "backend": { "bucket": "slack-anomaly-dev-seed-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "seed-admin" },
   { "cloud": "gcp", "root": "dev", "env": "DEV", "backend": { "bucket": "slack-anomaly-dev-dev-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "dev-deployer" },
+  { "cloud": "gcp", "root": "org", "env": "SEED", "backend": { "bucket": "slack-anomaly-dev-seed-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "seed-admin" },
   { "cloud": "aws", "root": "seed", "env": "SEED", "backend": { "bucket": "slack-anomaly-dev-seed-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "seed-admin" },
   { "cloud": "aws", "root": "dev", "env": "DEV", "backend": { "bucket": "slack-anomaly-dev-dev-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "dev-deployer" },
   { "cloud": "aws", "root": "org", "env": "SEED", "backend": { "bucket": "slack-anomaly-dev-seed-tfstate" }, "plan_identity": "tf-planner", "apply_identity": "seed-admin" },
