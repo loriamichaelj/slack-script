@@ -15,7 +15,7 @@ TERRAFORM = Path(__file__).resolve().parent.parent / "terraform"
 SHARED = {"slack_channel_id": "C0123456789", "time_zone": "America/New_York"}
 VALUES = {
     "gcp": {
-        "project_id": "my-project", "billing_table": "p.d.t", "second_billing_table": "p.d.t2",
+        "project_id": "my-project", "billing_table": "p.d.t",
         "mount_path": "/mnt/app", **SHARED,
     },
     "aws": {"bucket": "my-bucket", "region": "us-east-1", "function_name": "anomaly-alerts", **SHARED},
@@ -121,7 +121,7 @@ class CloudConfigTests(unittest.TestCase):
                 self.assertEqual({m.name for m in load(cloud).metrics}, names)
 
     def test_every_billing_account_has_a_five_dollar_monthly_budget(self):
-        accounts = {"gcp": 2, "aws": 1, "azure": 1}  # GCP has two billing accounts
+        accounts = {"gcp": 1, "aws": 1, "azure": 1}
         for cloud in EXPECTED_METRICS:
             with self.subTest(cloud=cloud):
                 budgets = [a.budget for a in load(cloud).cost.accounts]

@@ -15,7 +15,6 @@ variable "billing_datasets" {
   type        = list(string)
   default = [
     "tensile-runway-511902-q9.shiptrack_billing_export", # Organization Billing
-    "skills-mjl-27850.billing_export",                   # My Billing Account
   ]
 }
 
