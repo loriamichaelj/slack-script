@@ -497,3 +497,34 @@ metrics:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServiceSpikeTests(unittest.TestCase):
+    def summary(self, today_amounts, base_amounts, **settings):
+        from datetime import date as _date, timedelta as _td
+        from anomaly_alerts.cost.report import CostSettings, summarize
+        from anomaly_alerts.models import CostData, CostSpec, DailyCost
+        day = _date(2026, 11, 20)
+        rows = []
+        for i in range(1, 8):
+            rows += [DailyCost(day - _td(days=i), s, a) for s, a in base_amounts.items()]
+        rows += [DailyCost(day, s, a) for s, a in today_amounts.items()]
+        spec = CostSpec("acct", "aws", {})
+        return summarize(spec, CostData("aws", "acct", "USD", rows), day, CostSettings(**settings))
+
+    def test_one_service_jumping_is_flagged_while_the_total_is_flat(self):
+        s = self.summary({"EC2": 10.0, "S3": 5.0, "KMS": 0.0}, {"EC2": 2.0, "S3": 5.0, "KMS": 8.0})
+        self.assertFalse(s.spike)
+        self.assertEqual([x.service for x in s.service_spikes], ["EC2"])
+        self.assertTrue(s.flagged)
+
+    def test_small_jumps_stay_quiet(self):
+        s = self.summary({"EC2": 0.05}, {"EC2": 0.01})  # +400% but four cents
+        self.assertEqual(s.service_spikes, [])
+
+    def test_the_report_shows_what_jumped(self):
+        from anomaly_alerts.slack import blocks
+        s = self.summary({"EC2": 10.0, "S3": 5.0}, {"EC2": 2.0, "S3": 5.0})
+        report = blocks.build_cost_report([s], [])
+        self.assertEqual(report.label, "SPIKE")
+        self.assertIn("*Jumped:* EC2", str(report.body))

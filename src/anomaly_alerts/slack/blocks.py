@@ -419,7 +419,7 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
     if summary.total is None:
         return [_section(f":hourglass_flowing_sand: {name}: no cost data for {summary.day} yet")]
     icon = {"over": ":rotating_light:", "warn": ":warning:"}.get(summary.budget_state) or (
-        ":chart_with_upwards_trend:" if summary.spike else ":large_green_circle:"
+        ":chart_with_upwards_trend:" if summary.spike or summary.service_spikes else ":large_green_circle:"
     )
     cur = summary.currency
     fields = [f"*Day*\n*{money(summary.total, cur)}*{_pct_text(summary.change_pct)}"]
@@ -432,6 +432,10 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
             budget += f", on pace for {money(summary.projected, cur)}"
         fields.append(budget)
     out = [_section(f"{icon} {name}"), _fields(fields)]
+    if summary.service_spikes:
+        out.append(_section(":chart_with_upwards_trend: *Jumped:* " + " · ".join(
+            f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}" for x in summary.service_spikes
+        )))
     small = []
     if summary.accounts:
         small.append("Accounts: " + " · ".join(
@@ -459,7 +463,7 @@ def build_cost_report(summaries, failed) -> Report:
     days = sorted({s.day for s in summaries})
     when = f" for {days[0]}" if len(days) == 1 else ""
     detail = str(days[0]) if len(days) == 1 else ""
-    spikes = sum(1 for s in summaries if s.spike)
+    spikes = sum(1 for s in summaries if s.spike or s.service_spikes)
     over = sum(1 for s in summaries if s.budget_state == "over")
     near = sum(1 for s in summaries if s.budget_state == "warn")
     if over:

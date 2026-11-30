@@ -50,6 +50,8 @@ class CostSummary:
     budget: float | None = None
     projected: float | None = None  # month-end estimate from the month to date
     budget_state: str | None = None  # None without a budget, then "ok", "warn" or "over"
+    # Services that jumped on their own, against their own average, even when the total did not.
+    service_spikes: list[ServiceCost] = field(default_factory=list)
 
     @property
     def change_pct(self) -> float | None:
@@ -61,7 +63,7 @@ class CostSummary:
 
     @property
     def flagged(self) -> bool:
-        return self.spike or self.budget_state in ("warn", "over")
+        return self.spike or bool(self.service_spikes) or self.budget_state in ("warn", "over")
 
 
 def report_day(today: date, settings: CostSettings) -> date:
@@ -105,14 +107,23 @@ def summarize(spec: CostSpec, data: CostData, day: date, settings: CostSettings)
     total = by_day[day] if day in by_day else None
     month_to_date = sum(v for d, v in by_day.items() if d.replace(day=1) == day.replace(day=1) and d <= day)
 
-    services = []
+    services, service_spikes = [], []
     for service, days in by_service_day.items():
         amount = days.get(day, 0.0)
         if amount <= 0:
             continue
         base = sum(days.get(d, 0.0) for d in seen) / len(seen) if seen else None
-        services.append(ServiceCost(service, amount, _pct(amount, base)))
+        cost = ServiceCost(service, amount, _pct(amount, base))
+        services.append(cost)
+        if (
+            base is not None
+            and cost.change_pct is not None
+            and cost.change_pct >= settings.alert_pct
+            and amount - base >= settings.min_abs_change
+        ):
+            service_spikes.append(cost)
     services.sort(key=lambda s: (-s.amount, s.service))
+    service_spikes.sort(key=lambda s: (-(s.amount), s.service))
 
     by_account_day: dict[str, dict[date, float]] = defaultdict(lambda: defaultdict(float))
     for row in data.rows:
@@ -140,6 +151,7 @@ def summarize(spec: CostSpec, data: CostData, day: date, settings: CostSettings)
         baseline=baseline,
         month_to_date=month_to_date,
         services=services[: settings.top_services],
+        service_spikes=service_spikes[: settings.top_services],
         accounts=account_costs[: settings.top_services],
         budget=spec.budget,
     )
