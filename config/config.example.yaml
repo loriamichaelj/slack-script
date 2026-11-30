@@ -64,6 +64,9 @@ actions_file: actions.yaml         # relative to this file
 # saves money where reads are billed (CloudWatch). With the threshold detector, `within: 2`
 # alerts when either of the last two periods breached, so data that arrives late still counts.
 # `run_every` (top level, default 5m) says how often the alert job runs.
+# `group_by` splits one metric into a series per group, each detected on its own, and picks up
+# new members by itself: GCP label names (such as resource.labels.service_name), or AWS
+# dimension names (such as [FunctionName], found with ListMetrics on each run).
 # `baseline: seasonal` compares a metric with the same time of week in the last `seasons`
 # weeks (default 4), give or take 30 minutes at a 5m period, instead of the hours just before.
 # For metrics with a daily or weekly rhythm. It needs lookback of seasons x 7 days plus an hour
