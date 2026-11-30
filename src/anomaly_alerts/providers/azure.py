@@ -41,17 +41,51 @@ def _aware(ts: datetime) -> datetime:
 
 
 class AzureProvider:
-    def __init__(self, client=None, logs_client=None):
+    def __init__(self, client=None, logs_client=None, lister=None):
         self._client = client
         self._logs_client = logs_client
+        self._lister = lister  # (resource_type, scope) -> resource IDs; Resource Graph by default
 
-    def fetch(self, spec: MetricSpec, start: datetime, end: datetime) -> Series:
+    def fetch(self, spec: MetricSpec, start: datetime, end: datetime) -> Series | list[Series]:
         if "workspace_id" in spec.selector:
             return self._fetch_logs(spec, start, end)
+        if "resource_type" in spec.selector:
+            return self._fetch_each(spec, start, end)
+        return self._fetch_one(spec, spec.selector["resource_id"], start, end)
+
+    def _fetch_each(self, spec: MetricSpec, start: datetime, end: datetime) -> list[Series]:
+        """The metric for every resource of a type under the scope, listed on each run through
+        Resource Graph, so a new resource is watched without a config change (ADR 14)."""
+        sel = spec.selector
+        ids = self._list(sel["resource_type"], sel["scope"])
+        if not ids:
+            return [Series("azure", sel["resource_type"], sel["metric"], "", "azure", [], None)]
+        result = []
+        for resource_id in ids:
+            series = self._fetch_one(spec, resource_id, start, end)
+            series.group = series.resource
+            result.append(series)
+        return result
+
+    def _list(self, resource_type: str, scope: str) -> list[str]:
+        if self._lister is None:
+            from ..hygiene.azure import AzureHygiene
+
+            graph = AzureHygiene()
+            subscription = scope.split("/")[2]
+
+            def lister(rtype: str, rscope: str) -> list[str]:
+                query = (f"Resources | where type =~ '{rtype}' and id startswith '{rscope}' "
+                         "| project id | order by id asc")
+                return [row["id"] for row in graph._query(subscription, query)]
+
+            self._lister = lister
+        return sorted(self._lister(resource_type, scope))
+
+    def _fetch_one(self, spec: MetricSpec, resource_id: str, start: datetime, end: datetime) -> Series:
         if self._client is None:
             self._client = _default_client()
         sel = spec.selector
-        resource_id = sel["resource_id"]
         api_name, attribute = _AGGREGATIONS[str(sel.get("aggregation", "average")).lower()]
 
         kwargs = {
