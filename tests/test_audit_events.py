@@ -192,3 +192,71 @@ class ConfigEventTests(unittest.TestCase):
 class BlocksEventTests(unittest.TestCase):
     def test_long_targets_keep_their_end(self):
         self.assertEqual(blocks._short("a" * 10, 5), "…aaaa")
+
+
+class FakeLogs:
+    def __init__(self, filters, pages):
+        self.filters, self.pages, self.calls = filters, list(pages), []
+
+    def describe_metric_filters(self, metricName, metricNamespace):
+        self.calls.append(("describe", metricName, metricNamespace))
+        return {"metricFilters": self.filters}
+
+    def filter_log_events(self, **kwargs):
+        self.calls.append(("filter", kwargs))
+        return self.pages.pop(0)
+
+
+def trail(minute, **record):
+    import json
+    base = {"eventTime": f"2026-10-28T11:{minute:02d}:00Z", "eventSource": "iam.amazonaws.com",
+            "eventName": "AttachRolePolicy",
+            "userIdentity": {"type": "AssumedRole", "arn": "arn:aws:sts::1:assumed-role/seed-admin/GitHubActions"},
+            "requestParameters": {"roleName": "anomaly-runtime"}}
+    base.update(record)
+    return {"timestamp": int(datetime.fromisoformat(base["eventTime"].replace("Z", "+00:00")).timestamp() * 1000),
+            "message": json.dumps(base)}
+
+
+class AwsEventTests(unittest.TestCase):
+    def spec(self):
+        return make_spec(selector={"region": "us-east-1", "namespace": "PlatformAudit", "metric": "IamChanges"},
+                         events=True)
+
+    def provider(self, logs):
+        from anomaly_alerts.providers.aws import AwsProvider
+        return AwsProvider(client_factory=lambda region: object(), logs_factory=lambda region: logs)
+
+    def test_runs_the_metric_filter_pattern_on_its_log_group(self):
+        logs = FakeLogs(
+            [{"logGroupName": "/aws/cloudtrail/platform-audit", "filterPattern": "{ $.x = 1 }"}],
+            [{"events": [trail(50)], "nextToken": "t"},
+             {"events": [trail(55, userIdentity={"type": "Root"}, eventName="DeleteRole",
+                                requestParameters={"roleName": "old"})]}],
+        )
+        found = self.provider(logs).events(self.spec(), make_series([1]), NOW - timedelta(minutes=30), NOW, 5)
+
+        self.assertEqual(logs.calls[0], ("describe", "IamChanges", "PlatformAudit"))
+        first = logs.calls[1][1]
+        self.assertEqual(first["logGroupName"], "/aws/cloudtrail/platform-audit")
+        self.assertEqual(first["filterPattern"], "{ $.x = 1 }")
+        self.assertEqual(first["endTime"] - first["startTime"], 30 * 60 * 1000)
+        self.assertEqual(logs.calls[2][1]["nextToken"], "t")
+        self.assertEqual([(e.actor, e.action, e.target) for e in found], [
+            ("root", "iam:DeleteRole", "old"),
+            ("assumed-role/seed-admin/GitHubActions", "iam:AttachRolePolicy", "anomaly-runtime"),
+        ])
+
+    def test_keeps_one_more_than_the_limit_newest_first(self):
+        logs = FakeLogs([{"logGroupName": "g", "filterPattern": "p"}], [{"events": [trail(m) for m in range(40, 50)]}])
+        found = self.provider(logs).events(self.spec(), make_series([1]), NOW - timedelta(hours=1), NOW, 3)
+        self.assertEqual([e.time.minute for e in found], [49, 48, 47, 46])
+
+    def test_no_filter_for_the_metric_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.provider(FakeLogs([], [])).events(self.spec(), make_series([1]), NOW, NOW, 5)
+
+    def test_an_unreadable_message_still_counts(self):
+        logs = FakeLogs([{"logGroupName": "g", "filterPattern": "p"}], [{"events": [{"timestamp": 0, "message": "not json"}]}])
+        found = self.provider(logs).events(self.spec(), make_series([1]), NOW, NOW, 5)
+        self.assertEqual((found[0].actor, found[0].action), ("unknown", "?"))
