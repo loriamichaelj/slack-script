@@ -32,7 +32,7 @@ VALUES = {
 
 EXPECTED_METRICS = {
     "gcp": {
-        "org-error-logs", "org-api-errors", "cloud-run-job-failures", "anomaly-run-succeeded", "site-up",
+        "org-error-logs", "org-api-errors", "cloud-run-job-failures", "anomaly-run-succeeded", "site-up", "site-cert-days",
         "audit-iam-changes", "audit-new-footprint", "audit-sa-key-created", "audit-logging-changed",
         "audit-made-public", "audit-kms-key-destroyed",
     },
