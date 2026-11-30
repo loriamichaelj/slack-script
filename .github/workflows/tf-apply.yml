@@ -76,7 +76,23 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.roots) }}
     steps:
+      # The latest dev, not the commit that started the run. A SEED apply can wait hours for its
+      # approval, and dev roots queue behind it: applying the starting commit then would roll back
+      # whatever merged in the meantime. Applying the latest only ever moves forward.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Say which commit is applied
+        env:
+          STARTED_AT: ${{ github.sha }}
+        run: |
+          applying=$(git rev-parse HEAD)
+          echo "Applying $applying (the run started at $STARTED_AT)"
+          if [ "$applying" != "$STARTED_AT" ]; then
+            echo "::notice::Applying the latest dev ${applying:0:7}, not ${STARTED_AT:0:7} that started this run"
+          fi
+
       - uses: ./.github/actions/setup-terraform
 
       - name: Log in to ${{ matrix.cloud }}
