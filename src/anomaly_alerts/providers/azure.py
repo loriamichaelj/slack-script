@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 
-from ..models import MetricSpec, Point, Series
+from ..models import AuditEvent, MetricSpec, Point, Series
 
 # Config value -> (name the API expects, attribute on each returned data point)
 _AGGREGATIONS = {
@@ -90,6 +90,47 @@ class AzureProvider:
             console_url=f"https://portal.azure.com/#@/resource{resource_id}/metrics",
         )
 
+    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+        """The rows a log-query metric counted between start and end, newest first. The same
+        query, keeping who, what and which resource (Activity Log column names; a table
+        without them gives empty values)."""
+        sel = spec.selector
+        if "workspace_id" not in sel:
+            raise ValueError(f"{spec.name} is not a log query")
+        if self._logs_client is None:
+            self._logs_client = _default_client("logs")
+        query = (
+            f"{sel['query'].strip()}\n"
+            '| extend actor_ = tostring(column_ifexists("Caller", "")), '
+            'action_ = tostring(column_ifexists("OperationNameValue", "")), '
+            'target_ = tostring(column_ifexists("_ResourceId", ""))\n'
+            f"| top {int(limit) + 1} by TimeGenerated desc\n"
+            "| project TimeGenerated, actor_, action_, target_"
+        )
+        response = self._query(sel["workspace_id"], query, start, end)
+        events = []
+        for table in response.tables[:1]:
+            columns = [getattr(c, "name", c) for c in table.columns]
+            at = {name: columns.index(name) for name in ("TimeGenerated", "actor_", "action_", "target_")}
+            for row in table.rows:
+                events.append(AuditEvent(
+                    time=_aware(row[at["TimeGenerated"]]),
+                    actor=str(row[at["actor_"]] or "unknown"),
+                    action=str(row[at["action_"]] or "?"),
+                    target=str(row[at["target_"]] or ""),
+                ))
+        return events
+
+    def _query(self, workspace: str, query: str, start: datetime, end: datetime):
+        if workspace.startswith("/"):
+            # A full resource ID: known before the workspace exists, so the config never waits on it.
+            response = self._logs_client.query_resource(workspace, query, timespan=(start, end))
+        else:
+            response = self._logs_client.query_workspace(workspace, query, timespan=(start, end))
+        if getattr(response, "partial_error", None) is not None or not hasattr(response, "tables"):
+            raise RuntimeError(f"log query returned an error: {getattr(response, 'partial_error', response)}")
+        return response
+
     def _fetch_logs(self, spec: MetricSpec, start: datetime, end: datetime) -> Series:
         if self._logs_client is None:
             self._logs_client = _default_client("logs")
@@ -101,13 +142,7 @@ class AzureProvider:
             f"| summarize value = count() by bin(TimeGenerated, {spec.period_seconds}s)"
         )
         workspace = sel["workspace_id"]
-        if workspace.startswith("/"):
-            # A full resource ID: known before the workspace exists, so the config never waits on it.
-            response = self._logs_client.query_resource(workspace, query, timespan=(start, end))
-        else:
-            response = self._logs_client.query_workspace(workspace, query, timespan=(start, end))
-        if getattr(response, "partial_error", None) is not None or not hasattr(response, "tables"):
-            raise RuntimeError(f"log query returned an error: {getattr(response, 'partial_error', response)}")
+        response = self._query(workspace, query, start, end)
 
         points: list[Point] = []
         for table in response.tables[:1]:
