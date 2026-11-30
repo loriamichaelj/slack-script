@@ -102,6 +102,7 @@ class Anomaly:
     # The log entries behind an audit alert, newest first; None when they were not looked up.
     events: list[AuditEvent] | None = None
     more_events: bool = False  # more matched than are listed
+    expected: str | None = None  # who made the change, when every event came from expected actors
 
     @property
     def severity(self) -> str:

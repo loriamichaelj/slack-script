@@ -8,7 +8,7 @@ from datetime import UTC
 from ..detectors import DETECTORS, needs_baseline
 from ..models import CRITICAL, SPIKE, Anomaly, series_name
 
-COLORS = {"critical": "#d1242f", "warning": "#d4a72c", "ok": "#2da44e"}
+COLORS = {"critical": "#d1242f", "warning": "#d4a72c", "ok": "#2da44e", "expected": "#8c959f"}
 PROVIDER_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP"}
 _BARS = "▁▂▃▄▅▆▇█"
 
@@ -117,6 +117,9 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
 
     icon = _SEVERITY_ICONS.get(anomaly.severity, ":red_circle:")
     header = f"{icon} {severity} · {name}"
+    if anomaly.expected:
+        severity = "EXPECTED"
+        header = f":information_source: EXPECTED · {name}"
     parts = [provider, series.metric, series.resource]
     if series.scope and series.scope != series.resource:
         parts.append(series.scope)
@@ -133,6 +136,8 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
     ]
     detail = [
         {"type": "context", "elements": [{"type": "mrkdwn", "text": where}]},
+        *([{"type": "context", "elements": [{"type": "mrkdwn", "text": f":information_source: Expected change, by {esc(anomaly.expected)}"}]}]
+          if anomaly.expected else []),
         {"type": "section", "fields": [{"type": "mrkdwn", "text": f} for f in fields]},
     ]
     if anomaly.recent:
@@ -172,7 +177,7 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
     return {
         "text": fallback,
         "blocks": [{"type": "header", "text": {"type": "plain_text", "text": header[:150], "emoji": True}}],
-        "attachments": [{"color": COLORS.get(anomaly.severity, COLORS["critical"]), "blocks": detail}],
+        "attachments": [{"color": COLORS["expected"] if anomaly.expected else COLORS.get(anomaly.severity, COLORS["critical"]), "blocks": detail}],
     }
 
 

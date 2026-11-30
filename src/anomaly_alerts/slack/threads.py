@@ -76,7 +76,9 @@ def summary_line(anomaly: Anomaly) -> str:
     unit = f" {blocks.esc(series.unit)}" if series.unit else ""
     change = blocks.change_text(det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit)
     provider = blocks.PROVIDER_LABELS.get(series.provider, series.provider)
-    return f"{_ICONS.get(det.severity, ':red_circle:')} *{blocks.esc(series_name(spec, series))}* ({provider}) · {change}"
+    icon = ":information_source:" if anomaly.expected else _ICONS.get(det.severity, ":red_circle:")
+    by = f" · expected, by {blocks.esc(anomaly.expected)}" if anomaly.expected else ""
+    return f"{icon} *{blocks.esc(series_name(spec, series))}* ({provider}) · {change}{by}"
 
 
 def resolved_line(line: str, opened: datetime, now: datetime) -> str:

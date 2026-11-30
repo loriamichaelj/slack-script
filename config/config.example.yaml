@@ -39,6 +39,14 @@ state:
 #   azure: https://myaccount.blob.core.windows.net/app/state/alerts.json
 #   gcp: /mnt/app/state/alerts.json
 
+# Optional. Audit alerts (metrics with `events: true`) whose every log entry came from one of
+# these actors are posted as EXPECTED, in grey and never broadcast, instead of as a warning.
+# `match` is case-insensitive, with * as a wildcard. They are still alerts: nothing is hidden.
+# audit:
+#   expected_actors:
+#     - match: seed-admin@my-project.iam.gserviceaccount.com
+#       label: Terraform (SEED)
+
 actions_file: actions.yaml         # relative to this file
 
 # Applied to every metric unless the metric overrides it.

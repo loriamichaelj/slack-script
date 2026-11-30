@@ -35,6 +35,16 @@ defaults:
 
 # Both metrics query the scoping project, whose metrics scope covers the whole org,
 # and split by project so each project alerts on its own.
+# Audit alerts whose every log entry came from one of these are labelled expected, not hidden (ADR 9).
+audit:
+  expected_actors:
+    - match: seed-admin@${project_id}.iam.gserviceaccount.com
+      label: Terraform (SEED)
+    - match: dev-deployer@${project_id}.iam.gserviceaccount.com
+      label: Terraform (DEV)
+    - match: shiptrack-apply@*.iam.gserviceaccount.com
+      label: shiptrack Terraform
+
 metrics:
   - name: org-error-logs
     provider: gcp
