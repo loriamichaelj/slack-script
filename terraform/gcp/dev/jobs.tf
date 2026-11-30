@@ -42,6 +42,11 @@ locals {
       schedule = "47 9 * * 1" # Mondays, after the cost report
       secrets  = local.routine_secrets
     }
+    "routine-weekly" = {
+      args     = ["routine", "--kind", "weekly", "--config", local.config_path]
+      schedule = "57 9 * * 1" # Mondays: the week in alerts and spend
+      secrets  = local.routine_secrets
+    }
   }
 }
 

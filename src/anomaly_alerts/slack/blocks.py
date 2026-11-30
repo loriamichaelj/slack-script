@@ -508,6 +508,40 @@ def build_cost_report(summaries, failed) -> Report:
     return Report("Cost report", status, level, blocks, fallback, detail)
 
 
+def build_weekly_report(history: list[dict], costs, failed: list[str], now) -> Report:
+    """The last seven days: alerts sent, incidents and how long they stayed open, the noisiest
+    alerts, and spend against the week before."""
+    import statistics
+
+    sent = sum(len(h["sent"]) for h in history)
+    opened = [o for h in history for o, _ in h["incidents"] if (now - o).days < 7]
+    lasted = [(r - o).total_seconds() for h in history for o, r in h["incidents"] if r is not None]
+    still_open = sum(1 for h in history for _, r in h["incidents"] if r is None)
+    fields = [
+        f"*Alerts sent*\n{sent}",
+        f"*Incidents opened*\n{len(opened)}",
+        f"*Resolved*\n{len(lasted)}" + (f" (median {duration(statistics.median(lasted))})" if lasted else ""),
+        f"*Still open*\n{still_open}",
+    ]
+    body = [_fields(fields)]
+    noisy = sorted((h for h in history if h["sent"]), key=lambda h: (-len(h["sent"]), h["name"]))[:5]
+    if noisy:
+        body.append(_section("*Noisiest*\n" + "\n".join(f"`{esc(h['name'])}` × {len(h['sent'])}" for h in noisy)))
+    if costs:
+        lines = []
+        for c in costs:
+            change = _pct_text((c.this_week - c.last_week) / c.last_week * 100 if c.last_week else None)
+            label = PROVIDER_LABELS.get(c.provider, c.provider)
+            lines.append(f"*{esc(c.name)}* ({label}): {money(c.this_week, c.currency)} this week, "
+                         f"{money(c.last_week, c.currency)} the week before{change}")
+        body.append(_section("*Spend*\n" + "\n".join(lines)))
+    if failed:
+        body.append(_context("Could not fetch costs for: " + ", ".join(esc(n) for n in failed)))
+    status = "DEGRADED" if failed else "OK"
+    fallback = f"Weekly summary: {sent} alert{'s' if sent != 1 else ''}, {len(opened)} incidents opened"
+    return Report("Weekly summary", status, "warning" if failed else "ok", body, fallback)
+
+
 _HYGIENE_ICONS = {"warning": ":warning:", "info": ":information_source:"}
 _HYGIENE_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP", "domains": "domains"}
 

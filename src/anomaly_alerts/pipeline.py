@@ -239,7 +239,7 @@ def run(
             continue
         result.posted += 1
         if not dry_run:
-            state.record(anomaly.fingerprint, anomaly.severity, now)
+            state.record(anomaly.fingerprint, anomaly.severity, now, name)
 
     if threads is not None and not dry_run:
         result.resolved = _resolve_quiet(threads, state, firing, scanned, now)
@@ -393,7 +393,7 @@ def _send_group(
             sent[fp] = webhook(anomaly)
             continue
         state.open_thread(fp, ts, payloads[fp], now, group=group, line=lines[fp])
-        state.record(fp, anomaly.severity, now)
+        state.record(fp, anomaly.severity, now, series_name(anomaly.spec, anomaly.series))
         sent[fp] = True
     return sent
 
@@ -423,7 +423,7 @@ def _resolve_quiet(
         except (SlackError, KeyError, ValueError) as exc:
             log.warning("%s: could not mark resolved: %s", fp, exc)
             continue
-        state.close_thread(fp, resolved_line(entry.get("line", ""), opened, now) if group else None)
+        state.close_thread(fp, resolved_line(entry.get("line", ""), opened, now) if group else None, now)
         if group:
             _refresh_group(threads, state, group)
         resolved += 1

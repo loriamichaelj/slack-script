@@ -72,7 +72,7 @@ def _parse(argv) -> argparse.Namespace:
         "--kind",
         choices=routine.KINDS,
         default="heartbeat",
-        help="routine report to post: heartbeat (default), digest, cost or hygiene (routine command only)",
+        help="routine report to post: heartbeat (default), digest, cost, hygiene or weekly (routine command only)",
     )
     parser.add_argument(
         "--local-hours",
@@ -228,7 +228,7 @@ def main(argv=None) -> int:
     if is_routine:
         pool = (
             CostProviderPool()
-            if args.kind == "cost"
+            if args.kind in ("cost", "weekly")
             else HygienePool() if args.kind == "hygiene" else ProviderPool()
         )
         publish = _shared_publisher(cfg, args.kind, args.dry_run)
