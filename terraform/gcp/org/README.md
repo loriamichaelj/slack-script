@@ -18,6 +18,7 @@ for r in roles/browser roles/logging.viewer; do
 done
 gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$SA --role=roles/observability.editor --condition=None
 gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$TP --role=roles/observability.viewer --condition=None
+gcloud projects add-iam-policy-binding slack-anomaly-dev --member=$TP --role=roles/monitoring.viewer --condition=None
 ```
 
 Each billing export dataset in `billing_datasets` also needs `seed-admin` as OWNER and `tf-planner` with `roles/bigquery.metadataViewer` in its access list (BigQuery console: Sharing, Permissions), so they can manage and read the runtime's grant.
