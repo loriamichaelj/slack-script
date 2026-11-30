@@ -113,6 +113,24 @@ metrics:
     sustained_points: 2
     severity: critical
 
+  # Days until each site's TLS certificate expires, from the same uptime checks. Alert with two
+  # weeks left, so a failed automatic renewal is caught in time.
+  - name: site-cert-days
+    provider: gcp
+    project: ${project_id}
+    metric_type: monitoring.googleapis.com/uptime_check/time_until_ssl_cert_expires
+    aligner: ALIGN_MIN
+    reducer: REDUCE_MIN
+    group_by: [resource.labels.host]
+    lookback: 3h
+    period: 30m
+    category: availability
+    detector: threshold
+    threshold: 14
+    direction: drop
+    sustained_points: 1
+    severity: warning
+
   # Audit events from every org project, as log-based metrics on the org log bucket
   # (terraform/gcp/org audit.tf). Any one alerts, split by the project it came from.
   # Log entries arrive a minute or more after they happen but count at the time they happened,
