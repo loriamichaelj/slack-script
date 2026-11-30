@@ -61,12 +61,20 @@ def _check_limit(values: list[float], spec: MetricSpec, k: int) -> Detection | N
     return None
 
 
-def _check(values: list[float], spec: MetricSpec, detector, k: int) -> Detection | None:
+def _check(
+    values: list[float], spec: MetricSpec, detector, k: int, seasonal: list[float] | None = None
+) -> Detection | None:
     if not needs_baseline(spec.detector):
         return _check_limit(values, spec, k)
-    if k < 1 or len(values) < spec.min_points + k:
+    if seasonal is not None:
+        # The same time of week in earlier weeks is the baseline (ADR 12).
+        if k < 1 or len(values) < k or len(seasonal) < spec.min_points:
+            return None
+        baseline, window = seasonal, values[-k:]
+    elif k < 1 or len(values) < spec.min_points + k:
         return None
-    baseline, window = values[:-k], values[-k:]
+    else:
+        baseline, window = values[:-k], values[-k:]
     scored = detector.score(baseline, window, alpha=spec.alpha)
     scores = scored.scores
     if scores is None:
@@ -94,13 +102,14 @@ def _check(values: list[float], spec: MetricSpec, detector, k: int) -> Detection
     )
 
 
-def evaluate(values: list[float], spec: MetricSpec) -> Detection | None:
-    """Return a Detection if the tail of values is anomalous for this spec, else None."""
+def evaluate(values: list[float], spec: MetricSpec, seasonal: list[float] | None = None) -> Detection | None:
+    """Return a Detection if the tail of values is anomalous for this spec, else None.
+    seasonal, when given, is the baseline to score against instead of the earlier values."""
     detector = DETECTORS[spec.detector]
-    found = _check(values, spec, detector, spec.sustained_points)
+    found = _check(values, spec, detector, spec.sustained_points, seasonal)
     if found and found.severity == WARNING:
         # A breach that has lasted twice the minimum window escalates to critical.
-        longer = _check(values, spec, detector, 2 * spec.sustained_points)
+        longer = _check(values, spec, detector, 2 * spec.sustained_points, seasonal)
         if longer and longer.direction == found.direction:
             found = replace(found, severity=CRITICAL)
     if found and spec.severity:
