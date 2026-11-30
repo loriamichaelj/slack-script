@@ -508,5 +508,37 @@ def build_cost_report(summaries, failed) -> Report:
     return Report("Cost report", status, level, blocks, fallback, detail)
 
 
+_HYGIENE_ICONS = {"warning": ":warning:", "info": ":information_source:"}
+_HYGIENE_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP", "domains": "domains"}
+
+
+def build_hygiene_report(findings, checked: list[str], failed: list[str], days: int) -> Report:
+    """Weekly hygiene findings, warnings first. Failed checks are named only."""
+    warnings = sum(1 for f in findings if f.severity == "warning")
+    if warnings:
+        status, level = f"{warnings} TO REVIEW", "warning"
+    elif failed:
+        status, level = "DEGRADED", "warning"
+    else:
+        status, level = "OK", "ok"
+    body = []
+    ordered = sorted(findings, key=lambda f: (f.severity != "warning", f.check, f.subject))
+    if ordered:
+        lines = [
+            f"{_HYGIENE_ICONS.get(f.severity, '')} *{esc(f.check)}* `{esc(f.subject)}`: {esc(f.detail)}"
+            for f in ordered
+        ]
+        body += [_section(chunk) for chunk in _chunk(lines)[:10]]
+    else:
+        body.append(_section(":white_check_mark: Nothing to clean up."))
+    done = ", ".join(_HYGIENE_LABELS.get(c, c) for c in checked) or "none"
+    note = f"Checked: {done} · last {days} days · read-only, nothing is changed"
+    if failed:
+        note += " · could not check: " + ", ".join(_HYGIENE_LABELS.get(c, c) for c in failed)
+    body.append(_context(note))
+    fallback = f"Hygiene report {status}: {len(findings)} finding{'s' if len(findings) != 1 else ''}"
+    return Report("Hygiene report", status, level, body, fallback)
+
+
 def _button(label: str, url: str) -> dict:
     return {"type": "button", "text": {"type": "plain_text", "text": label}, "url": url}

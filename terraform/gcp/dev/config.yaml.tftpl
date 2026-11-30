@@ -259,3 +259,14 @@ cost:
       billing_table: ${billing_table}
       budget: 5
       job_project: ${project_id}  # query from here: read-only access to the table is enough
+
+# Weekly read-only hygiene report (ADR 13): projects billed only for things that sit idle,
+# spend that only credits cover, and domains close to expiry.
+hygiene:
+  days: 30
+  gcp:
+    billing_table: ${billing_table}
+    job_project: ${project_id}
+    ignore_projects:
+      - default-e0565b  # holds the DNS zone for michaeljloria.com: idle by design
+  domains: [michaeljloria.com]

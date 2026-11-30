@@ -22,7 +22,7 @@ from .client import SlackError
 
 log = logging.getLogger(__name__)
 
-REPORT_NAMES = {"heartbeat": "Heartbeat", "digest": "Health digest", "cost": "Cost report"}
+REPORT_NAMES = {"heartbeat": "Heartbeat", "digest": "Health digest", "cost": "Cost report", "hygiene": "Hygiene report"}
 _ICONS = {"ok": ":large_green_circle:", "warning": ":large_orange_circle:", "critical": ":red_circle:"}
 _OVERALL = {"ok": "OK", "warning": "WARNING", "critical": "CRITICAL"}
 _RANK = {"ok": 0, "warning": 1, "critical": 2}

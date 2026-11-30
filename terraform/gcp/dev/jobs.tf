@@ -37,6 +37,11 @@ locals {
       schedule = "32 9 * * *"
       secrets  = local.routine_secrets
     }
+    "routine-hygiene" = {
+      args     = ["routine", "--kind", "hygiene", "--config", local.config_path]
+      schedule = "47 9 * * 1" # Mondays, after the cost report
+      secrets  = local.routine_secrets
+    }
   }
 }
 

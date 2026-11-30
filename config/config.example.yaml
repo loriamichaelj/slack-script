@@ -161,3 +161,21 @@ cost:
       job_project: my-project  # optional: run the query here, needing only read access to the table
       lag_days: 2        # optional: this account's own lag, since the GCP export runs a day behind.
                          # Accounts on different days are reported together, each marked with its day.
+
+# Optional. The weekly hygiene report (`anomaly-alerts routine --kind hygiene`): read-only
+# findings about waste and risk. GCP reads the billing export like the cost report; AWS lists
+# IAM roles unused for `unused_days`; Azure lists empty resource groups and orphaned disks,
+# network interfaces and public IPs. Domains are checked for expiry through public RDAP.
+# hygiene:
+#   days: 30
+#   min_amount: 0.05
+#   gcp:
+#     billing_table: my-billing-project.billing.gcp_billing_export_v1_XXXXXX
+#     job_project: my-project
+#     ignore_projects: [dns-project]
+#   aws:
+#     unused_days: 90
+#   azure:
+#     subscription_id: 00000000-0000-0000-0000-000000000000
+#   domains: [example.com]
+

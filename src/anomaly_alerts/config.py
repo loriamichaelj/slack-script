@@ -22,7 +22,7 @@ class ConfigError(Exception):
     pass
 
 
-_TOP_KEYS = {"slack", "state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences"}
+_TOP_KEYS = {"slack", "state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences", "hygiene"}
 _SLACK_KEYS = {
     "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
     "critical_mention",
@@ -99,6 +99,24 @@ class Silence:
 
 
 @dataclass(frozen=True)
+class HygieneConfig:
+    """The weekly hygiene report (ADR 13): which clouds to check and how."""
+
+    clouds: dict  # cloud -> its checker's settings
+    days: int = 30  # look back this far
+    min_amount: float = 0.05  # ignore projects that spent less than this in the period
+    domains: tuple[str, ...] = ()  # domain names to check for expiry
+    domain_warn_days: int = 30
+
+
+_HYGIENE_CLOUDS = {
+    "gcp": ({"billing_table"}, {"job_project", "ignore_projects"}),
+    "aws": (set(), {"unused_days", "ignore_roles"}),
+    "azure": ({"subscription_id"}, {"ignore_resource_groups"}),
+}
+
+
+@dataclass(frozen=True)
 class SlackConfig:
     webhook_env: str = "SLACK_WEBHOOK_URL"
     cooldown_seconds: int = 3600
@@ -125,6 +143,7 @@ class Config:
     run_every_seconds: int = 300  # how often the alert job runs: metrics with `every` use it
     expected_actors: tuple[ExpectedActor, ...] = ()  # audit alerts from only these are labelled expected
     silences: tuple[Silence, ...] = ()
+    hygiene: HygieneConfig | None = None  # only the hygiene report needs it
 
 
 def parse_duration(value, label: str) -> int:
@@ -432,6 +451,42 @@ def _build_silences(raw) -> tuple[Silence, ...]:
     return tuple(silences)
 
 
+def _build_hygiene(raw) -> HygieneConfig:
+    label = "hygiene"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{label}: must be a mapping")
+    unknown = set(raw) - {"days", "min_amount", "domains", "domain_warn_days"} - set(_HYGIENE_CLOUDS)
+    if unknown:
+        raise ConfigError(f"{label}: unknown key(s) {sorted(unknown)}")
+    clouds = {}
+    for cloud, (required, optional) in _HYGIENE_CLOUDS.items():
+        if raw.get(cloud) is None:
+            continue
+        settings = raw[cloud]
+        if not isinstance(settings, dict):
+            raise ConfigError(f"{label}.{cloud}: must be a mapping")
+        bad = set(settings) - required - optional
+        missing = required - set(settings)
+        if bad or missing:
+            raise ConfigError(f"{label}.{cloud}: unknown {sorted(bad)} or missing {sorted(missing)} key(s)")
+        table = settings.get("billing_table")
+        if table is not None and not _BILLING_TABLE.match(str(table)):
+            raise ConfigError(f"{label}.gcp: billing_table must look like project.dataset.table, got {table!r}")
+        clouds[cloud] = dict(settings)
+    domains = raw.get("domains") or []
+    if not isinstance(domains, list) or not all(isinstance(d, str) and "." in d for d in domains):
+        raise ConfigError(f"{label}: domains must be a list of domain names")
+    if not clouds and not domains:
+        raise ConfigError(f"{label}: name at least one cloud or domain to check")
+    return HygieneConfig(
+        clouds=clouds,
+        days=_number(raw, "days", 30, label, integer=True, minimum=7, maximum=90),
+        min_amount=_number(raw, "min_amount", 0.05, label, minimum=0),
+        domains=tuple(d.lower().strip() for d in domains),
+        domain_warn_days=_number(raw, "domain_warn_days", 30, label, integer=True, minimum=1),
+    )
+
+
 def load(path: str | Path) -> Config:
     path = Path(path)
     try:
@@ -492,4 +547,5 @@ def load(path: str | Path) -> Config:
         run_every_seconds=parse_duration(raw.get("run_every", "5m"), "run_every"),
         expected_actors=_build_audit(raw["audit"]) if raw.get("audit") is not None else (),
         silences=_build_silences(raw["silences"]) if raw.get("silences") is not None else (),
+        hygiene=_build_hygiene(raw["hygiene"]) if raw.get("hygiene") is not None else None,
     )
