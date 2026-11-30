@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 
 from ..detectors import DETECTORS, needs_baseline
 from ..models import CRITICAL, SPIKE, Anomaly, series_name
@@ -139,6 +140,8 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
         detail.append(
             {"type": "section", "text": {"type": "mrkdwn", "text": f"*Last {span}*  `{sparkline(anomaly.recent)}`"}}
         )
+    if anomaly.events is not None:
+        detail.append({"type": "section", "text": {"type": "mrkdwn", "text": events_text(anomaly)}})
     detail.append(
         {
             "type": "section",
@@ -171,6 +174,23 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
         "blocks": [{"type": "header", "text": {"type": "plain_text", "text": header[:150], "emoji": True}}],
         "attachments": [{"color": COLORS.get(anomaly.severity, COLORS["critical"]), "blocks": detail}],
     }
+
+
+def events_text(anomaly: Anomaly) -> str:
+    """The *What happened* section: who did what, from the log entries behind an audit alert."""
+    if not anomaly.events:
+        return "*What happened*\nNo matching log entries found yet. Entries can take a few minutes to arrive."
+    lines = []
+    for event in anomaly.events:
+        target = f" on `{esc(_short(event.target, 90))}`" if event.target else ""
+        lines.append(f"`{event.time.astimezone(UTC):%H:%M}` *{esc(event.actor)}* {esc(_short(event.action, 80))}{target}")
+    if anomaly.more_events:
+        lines.append("_and more in the logs_")
+    return ("*What happened* (UTC)\n" + "\n".join(lines))[:2900]
+
+
+def _short(text: str, limit: int) -> str:
+    return text if len(text) <= limit else "…" + text[-(limit - 1):]
 
 
 def build_overflow_payload(count: int, cap: int) -> dict:

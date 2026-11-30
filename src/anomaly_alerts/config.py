@@ -32,7 +32,7 @@ _SHARED_KEYS = {"cloud", "clouds", "channel", "bot_token_env", "time_zone"}
 _TUNING_KEYS = {
     "category", "direction", "lookback", "period", "detector", "threshold",
     "min_points", "sustained_points", "min_abs_change", "alpha", "fill_missing", "runbook",
-    "severity", "every", "within",
+    "severity", "every", "within", "events",
 }
 _METRIC_KEYS = _TUNING_KEYS | {"name", "provider"}
 
@@ -202,6 +202,13 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
         raise ConfigError(
             f"{label}: lookback {lookback}s at period {period}s is too short for within {within}"
         )
+    events = merged.get("events", False)
+    if not isinstance(events, bool):
+        raise ConfigError(f"{label}: events must be true or false, got {events!r}")
+    if events and not (logs or str(selector.get("metric_type", "")).startswith("logging.googleapis.com/user/")
+                       or provider == "aws"):
+        raise ConfigError(f"{label}: events needs a log-based metric (GCP logging.googleapis.com/user/..., "
+                          "an AWS metric filter, or an Azure log query)")
     runbook = merged.get("runbook")
     if runbook is not None and urlparse(str(runbook)).scheme not in ("http", "https"):
         raise ConfigError(f"{label}: runbook must be an http(s) URL, got {runbook!r}")
@@ -224,6 +231,7 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
         runbook=runbook,
         every_seconds=every,
         within=within,
+        events=events,
         severity=(
             _choice(merged, "severity", None, {WARNING, CRITICAL}, label)
             if merged.get("severity") is not None

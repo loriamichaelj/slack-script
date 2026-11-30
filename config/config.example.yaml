@@ -52,6 +52,8 @@ actions_file: actions.yaml         # relative to this file
 # saves money where reads are billed (CloudWatch). With the threshold detector, `within: 2`
 # alerts when either of the last two periods breached, so data that arrives late still counts.
 # `run_every` (top level, default 5m) says how often the alert job runs.
+# `events: true` on an audit metric (a GCP log-based metric, an AWS metric filter or an Azure
+# log query) lists the log entries behind an alert: who did what, to which resource.
 defaults:
   lookback: 24h
   period: 5m

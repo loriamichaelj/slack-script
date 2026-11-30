@@ -32,6 +32,7 @@ class MetricSpec:
     severity: str | None = None  # fixed severity; None derives it from how far the values went
     every_seconds: int | None = None  # alert runs read it once per this long; None reads every run
     within: int = 1  # fixed limit only: alert when any of the last this many periods breached
+    events: bool = False  # an audit metric: look up the log entries behind an alert (ADR 8)
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,16 @@ def series_name(spec: MetricSpec, series: Series | None) -> str:
     if series is not None and series.group:
         return f"{spec.name} [{series.group}]"
     return spec.name
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """One log entry behind an audit alert: who did what to which resource."""
+
+    time: datetime
+    actor: str
+    action: str
+    target: str
 
 
 @dataclass(frozen=True)
@@ -88,6 +99,9 @@ class Anomaly:
     window_start: datetime
     window_end: datetime
     recent: list[float] = field(default_factory=list)
+    # The log entries behind an audit alert, newest first; None when they were not looked up.
+    events: list[AuditEvent] | None = None
+    more_events: bool = False  # more matched than are listed
 
     @property
     def severity(self) -> str:

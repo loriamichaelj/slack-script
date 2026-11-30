@@ -1,10 +1,20 @@
-"""GCP Cloud Monitoring via google-cloud-monitoring list_time_series."""
+"""GCP Cloud Monitoring via google-cloud-monitoring list_time_series.
+
+Audit metrics are log-based metrics. For an alert on one, `events` reads the metric's own
+filter and log bucket and lists the entries it counted (Cloud Logging REST API), so the filter
+is never written twice.
+"""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
-from ..models import MetricSpec, Point, Series
+from ..models import AuditEvent, MetricSpec, Point, Series
+
+LOGGING_API = "https://logging.googleapis.com/v2"
+_LOG_METRIC = "logging.googleapis.com/user/"
+_SOURCE = re.compile(r"^[A-Za-z0-9._-]+$")  # a project ID, folder or org number
 
 
 def _default_client():
@@ -54,9 +64,68 @@ def _merge(point_lists: list[list[Point]], combine) -> list[Point]:
     return [Point(ts, combine(values)) for ts, values in sorted(by_ts.items())]
 
 
+def _default_session():
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+
+    credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/logging.read"])
+    return AuthorizedSession(credentials)
+
+
+def _rfc3339(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _event(entry: dict) -> AuditEvent:
+    payload = entry.get("protoPayload") or {}
+    actor = (payload.get("authenticationInfo") or {}).get("principalEmail") or "unknown"
+    ts = entry.get("timestamp", "")
+    try:
+        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        when = datetime.now(UTC)
+    return AuditEvent(
+        time=when,
+        actor=actor,
+        action=payload.get("methodName") or entry.get("logName", "").rsplit("%2F", 1)[-1],
+        target=payload.get("resourceName") or "",
+    )
+
+
 class GcpProvider:
-    def __init__(self, client=None):
+    def __init__(self, client=None, session=None):
         self._client = client
+        self._session = session
+
+    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+        """The entries a log-based metric counted between start and end, newest first."""
+        sel = spec.selector
+        metric_type = sel["metric_type"]
+        if not metric_type.startswith(_LOG_METRIC):
+            raise ValueError(f"{spec.name} is not a log-based metric")
+        if self._session is None:
+            self._session = _default_session()
+        project = sel["project"]
+        name = metric_type.removeprefix(_LOG_METRIC)
+        reply = self._session.get(f"{LOGGING_API}/projects/{project}/metrics/{name}", timeout=15)
+        reply.raise_for_status()
+        metric = reply.json()
+        bucket = metric.get("bucketName")
+        parts = [f"({metric['filter']})", f'timestamp>="{_rfc3339(start)}"', f'timestamp<"{_rfc3339(end)}"']
+        # Audit metrics are split by `source`, the project, folder or org in the entry's logName.
+        if (sel.get("group_by") or []) == ["metric.labels.source"] and series.group:
+            if not _SOURCE.match(series.group):
+                raise ValueError(f"unexpected source {series.group!r}")
+            parts.append(f'logName=~"^(projects|folders|organizations)/{series.group}/"')
+        body = {
+            "resourceNames": [f"{bucket}/views/_AllLogs" if bucket else f"projects/{project}"],
+            "filter": " AND ".join(parts),
+            "orderBy": "timestamp desc",
+            "pageSize": limit + 1,
+        }
+        reply = self._session.post(f"{LOGGING_API}/entries:list", json=body, timeout=15)
+        reply.raise_for_status()
+        return [_event(e) for e in (reply.json().get("entries") or [])[: limit + 1]]
 
     def fetch(self, spec: MetricSpec, start: datetime, end: datetime) -> Series | list[Series]:
         """One Series, or one per group when the metric sets group_by."""

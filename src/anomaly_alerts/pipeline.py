@@ -27,6 +27,7 @@ from .state import StateStore
 log = logging.getLogger(__name__)
 
 RECENT_POINTS = 12
+EVENTS_SHOWN = 5  # audit entries listed in an alert; more are counted, not listed
 
 
 @dataclass
@@ -189,6 +190,10 @@ def run(
     for anomaly in found:
         state.still_firing(anomaly.fingerprint)  # an open thread stays open while it fires
 
+    for anomaly in to_send:
+        if anomaly.spec.events:
+            _attach_events(pool, anomaly)
+
     threaded = threads is not None and not dry_run
     payloads = {a.fingerprint: blocks.build_payload(a, actions.steps_for(a, rules)) for a in to_send}
     # New alerts that fire together usually share a cause, so two or more go out as one group.
@@ -228,6 +233,23 @@ def run(
     if not dry_run:
         state.save(now)
     return result
+
+
+def _attach_events(pool: ProviderPool, anomaly: Anomaly) -> None:
+    """Look up the log entries behind an audit alert. A failed lookup only leaves them out:
+    the alert still goes out."""
+    name = series_name(anomaly.spec, anomaly.series)
+    try:
+        provider = pool.get(anomaly.spec.provider)
+        found = provider.events(
+            anomaly.spec, anomaly.series, anomaly.window_start, anomaly.window_end, EVENTS_SHOWN
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("%s: could not look up its log entries: %s: %s", name, type(exc).__name__, exc)
+        return
+    anomaly.events = list(found)[:EVENTS_SHOWN]
+    anomaly.more_events = len(found) > EVENTS_SHOWN
+    log.info("%s: %d log entries found", name, len(anomaly.events))
 
 
 def _send_threaded(
