@@ -20,7 +20,7 @@ from .state import StateStore
 
 log = logging.getLogger(__name__)
 
-KINDS = ("heartbeat", "digest", "cost", "hygiene")
+KINDS = ("heartbeat", "digest", "cost", "hygiene", "weekly")
 
 # Digest row statuses, worst first. The order is also the sort order in the message.
 CRITICAL, WARNING, FAILED, LEARNING, OK = "critical", "warning", "failed", "learning", "ok"
@@ -271,7 +271,60 @@ def run_hygiene(
     return result
 
 
-_RUNNERS = {"heartbeat": run_heartbeat, "digest": run_digest, "cost": run_cost, "hygiene": run_hygiene}
+@dataclass(frozen=True)
+class WeekCost:
+    name: str
+    provider: str
+    currency: str
+    this_week: float
+    last_week: float
+
+
+def run_weekly(
+    config: Config,
+    pool: CostProviderPool,
+    post: Callable[[dict], None],
+    now: datetime | None = None,
+    *,
+    only: str | None = None,
+    publish: Publish | None = None,
+) -> RoutineResult:
+    """The week in alerts (from the alert job's state) and spend week over week (ADR 13)."""
+    now = now or datetime.now(UTC)
+    state = StateStore(config.state_path, config.slack.cooldown_seconds)
+    state.load()
+    history = state.history(now - timedelta(days=7))
+
+    costs, failed = [], []
+    for spec in config.cost.accounts if config.cost else []:
+        if only and spec.provider != only:
+            continue
+        settings = config.cost.settings
+        if spec.lag_days is not None:
+            settings = replace(settings, lag_days=spec.lag_days)
+        day = cost_report.report_day(now.date(), settings)
+        try:
+            data = pool.get(spec.provider).fetch(spec, day - timedelta(days=13), day + timedelta(days=1))
+        except Exception as exc:  # one bad account must not stop the others
+            log.error("%s: cost fetch failed: %s: %s", spec.name, type(exc).__name__, exc)
+            failed.append(spec.name)
+            continue
+        this_week = sum(r.amount for r in data.rows if day - timedelta(days=6) <= r.day <= day)
+        last_week = sum(r.amount for r in data.rows if day - timedelta(days=13) <= r.day <= day - timedelta(days=7))
+        costs.append(WeekCost(spec.name, spec.provider, data.currency, this_week, last_week))
+
+    result = RoutineResult(
+        checked=len(costs), total=len(costs) + len(failed),
+        anomalies=sum(len(h["sent"]) for h in history), fetch_errors=len(failed),
+    )
+    report = blocks.build_weekly_report(history, costs, failed, now)
+    _post(post, report, now, result, "weekly summary", publish)
+    return result
+
+
+_RUNNERS = {
+    "heartbeat": run_heartbeat, "digest": run_digest, "cost": run_cost, "hygiene": run_hygiene, "weekly": run_weekly,
+}
 
 
 def run(kind: str, *args, **kwargs) -> RoutineResult:

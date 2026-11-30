@@ -20,6 +20,14 @@ from .models import SEVERITY_RANK
 log = logging.getLogger(__name__)
 
 _KEEP = timedelta(days=7)
+_HISTORY = timedelta(days=8)  # long enough for a weekly summary
+
+
+def _parse(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
 
 
 class _FileBackend:
@@ -162,9 +170,29 @@ class StateStore:
             return True
         return SEVERITY_RANK[severity] > SEVERITY_RANK.get(entry.get("severity"), 0)
 
-    def record(self, fingerprint: str, severity: str, now: datetime) -> None:
+    def record(self, fingerprint: str, severity: str, now: datetime, name: str | None = None) -> None:
         entry = self._entries.setdefault(fingerprint, {})
         entry.update({"at": now.isoformat(), "severity": severity})
+        # A short history for the weekly summary (ADR 13): when each alert went out.
+        if name:
+            entry["name"] = name
+        sent = [t for t in entry.get("sent") or [] if _parse(t) and now - _parse(t) <= _HISTORY]
+        entry["sent"] = sent if sent and sent[-1] == now.isoformat() else sent + [now.isoformat()]
+
+    def history(self, since: datetime) -> list[dict]:
+        """For each alert active since `since`: its name, the times it was sent, and its
+        incidents (opened, and resolved or None), all within the window."""
+        out = []
+        for entry in self._entries.values():
+            sent = [t for t in (_parse(x) for x in entry.get("sent") or []) if t and t >= since]
+            incidents = []
+            for item in entry.get("incidents") or []:
+                opened, resolved = _parse(item.get("opened")), _parse(item.get("resolved"))
+                if opened and (opened >= since or resolved is None or resolved >= since):
+                    incidents.append((opened, resolved))
+            if sent or incidents:
+                out.append({"name": entry.get("name") or "unnamed", "sent": sent, "incidents": incidents})
+        return out
 
     # An alert posted with the bot token is a thread: its message id, the message as posted
     # (to rebuild it as resolved) and when it opened are kept until it resolves.
@@ -181,6 +209,8 @@ class StateStore:
         line in that summary."""
         entry = self._entries.setdefault(fingerprint, {})
         entry.update({"ts": ts, "payload": payload, "opened": now.isoformat(), "quiet": 0})
+        incidents = [i for i in entry.get("incidents") or [] if _parse(i.get("opened")) and now - _parse(i["opened"]) <= _HISTORY]
+        entry["incidents"] = incidents + [{"opened": now.isoformat(), "resolved": None}]
         for key, value in (("group", group), ("line", line)):
             if value is None:
                 entry.pop(key, None)
@@ -213,10 +243,12 @@ class StateStore:
         if fingerprint in self._entries:
             self._entries[fingerprint]["quiet"] = 0
 
-    def close_thread(self, fingerprint: str, resolved_line: str | None = None) -> None:
+    def close_thread(self, fingerprint: str, resolved_line: str | None = None, now: datetime | None = None) -> None:
         """The alert resolved. The cooldown entry stays, so a quick return does not re-alert at
         once, and so does its place in a group, shown as resolved."""
         entry = self._entries.get(fingerprint, {})
+        if now is not None and entry.get("incidents") and entry["incidents"][-1].get("resolved") is None:
+            entry["incidents"][-1]["resolved"] = now.isoformat()
         for key in ("ts", "payload", "opened", "quiet", "acked_by"):
             entry.pop(key, None)
         if resolved_line is not None and "group" in entry:
