@@ -32,7 +32,7 @@ USER app
 ENTRYPOINT ["anomaly-alerts"]
 
 # ---- AWS Lambda: the same code behind Lambda's runtime, with the handler as the command.
-FROM public.ecr.aws/lambda/python:3.12@sha256:f229f304f82f5016fe26e4714d05b6a8196e0c6c61b463112841a5e3c3647163 AS lambda
+FROM public.ecr.aws/lambda/python:3.12@sha256:ad2f55fe2cf91a997bc986410cab85a41b7c7bae65ba881e69173a76d022133e AS lambda
 
 ARG EXTRAS=aws
 
