@@ -181,6 +181,13 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
     }
 
 
+def with_mention(payload: dict, mention: str) -> dict:
+    """The payload with a mention under its header, where Slack notifies on it."""
+    note = {"type": "section", "text": {"type": "mrkdwn", "text": f"{mention} Critical alert"}}
+    blocks_ = list(payload.get("blocks") or [])
+    return {**payload, "text": f"{mention} {payload.get('text', '')}", "blocks": blocks_[:1] + [note] + blocks_[1:]}
+
+
 def events_text(anomaly: Anomaly) -> str:
     """The *What happened* section: who did what, from the log entries behind an audit alert."""
     if not anomaly.events:

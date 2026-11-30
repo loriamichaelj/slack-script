@@ -11,7 +11,7 @@ from typing import Callable
 from . import actions
 from .config import Config
 from .detectors.guards import evaluate
-from .models import SEVERITY_RANK, Anomaly, MetricSpec, Point, Series, series_name
+from .models import CRITICAL, SEVERITY_RANK, Anomaly, MetricSpec, Point, Series, series_name
 from .providers import ProviderPool
 from .slack import blocks
 from .slack.client import SlackError
@@ -198,6 +198,12 @@ def run(
 
     threaded = threads is not None and not dry_run
     payloads = {a.fingerprint: blocks.build_payload(a, actions.steps_for(a, rules)) for a in to_send}
+    mention = config.slack.critical_mention
+    if mention:
+        for a in to_send:
+            # A new critical alert mentions; an open thread mentions only when it escalates.
+            if a.severity == CRITICAL and not a.expected and not (threaded and state.thread(a.fingerprint)):
+                payloads[a.fingerprint] = blocks.with_mention(payloads[a.fingerprint], mention)
     # New alerts that fire together usually share a cause, so two or more go out as one group.
     new = [a for a in to_send if threaded and state.thread(a.fingerprint) is None]
     grouped = new if len(new) >= 2 else []
@@ -211,7 +217,7 @@ def run(
                 if not sent[anomaly.fingerprint]:  # sent above; a failure was logged there
                     raise SlackError("bot and webhook both failed")
             elif threaded:
-                _send_threaded(threads, state, anomaly, payload, post, now)
+                _send_threaded(threads, state, anomaly, payload, post, now, mention)
             else:
                 post(payload)
         except SlackError as exc:
@@ -272,7 +278,7 @@ def expected_by(anomaly: Anomaly, actors) -> str | None:
 
 def _send_threaded(
     threads: AlertThreads, state: StateStore, anomaly: Anomaly, payload: dict,
-    post: Callable[[dict], None], now: datetime,
+    post: Callable[[dict], None], now: datetime, mention: str | None = None,
 ) -> None:
     """Open a thread, or follow up in the open one. If the bot fails, the webhook still alerts."""
     fp = anomaly.fingerprint
@@ -285,10 +291,8 @@ def _send_threaded(
             opened = datetime.fromisoformat(open_thread["opened"])
             was = open_thread.get("severity")
             group = open_thread.get("group")
-            threads.follow_up(
-                fp, open_thread["ts"], anomaly, payload, opened, now,
-                escalated(was, anomaly.severity) and not anomaly.expected, group,
-            )
+            up = escalated(was, anomaly.severity) and not anomaly.expected
+            threads.follow_up(fp, open_thread["ts"], anomaly, payload, opened, now, up, group, mention if up else None)
             state.update_thread(fp, payload, line=summary_line(anomaly))
             if group:
                 state.record(fp, anomaly.severity, now)  # the summary shows the new severity

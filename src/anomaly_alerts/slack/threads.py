@@ -29,7 +29,9 @@ def _metadata(fingerprint: str) -> dict:
     return {"event_type": EVENT_TYPE, "event_payload": {"fingerprint": fingerprint}}
 
 
-def follow_up_text(anomaly: Anomaly, opened: datetime, now: datetime, escalated: bool) -> dict:
+def follow_up_text(
+    anomaly: Anomaly, opened: datetime, now: datetime, escalated: bool, mention: str | None = None
+) -> dict:
     det, spec, series = anomaly.detection, anomaly.spec, anomaly.series
     unit = f" {blocks.esc(series.unit)}" if series.unit else ""
     change = blocks.change_text(det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit)
@@ -40,6 +42,8 @@ def follow_up_text(anomaly: Anomaly, opened: datetime, now: datetime, escalated:
     else:
         head = f":repeat: *Still firing* after {lasted}"
     text = f"{head}: {arrow} {blocks.fmt(det.observed)}{unit} ({change})"
+    if mention:
+        text = f"{mention} {text}"
     return {"text": text, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]}
 
 
@@ -142,10 +146,10 @@ class AlertThreads:
 
     def follow_up(
         self, fingerprint: str, ts: str, anomaly: Anomaly, payload: dict, opened: datetime, now: datetime,
-        escalated: bool, group: str | None = None,
+        escalated: bool, group: str | None = None, mention: str | None = None,
     ) -> None:
         self.bot.update(ts, payload, _metadata(fingerprint))
-        self.bot.reply(group or ts, follow_up_text(anomaly, opened, now, escalated), broadcast=escalated)
+        self.bot.reply(group or ts, follow_up_text(anomaly, opened, now, escalated, mention), broadcast=escalated)
 
     def resolve(
         self, fingerprint: str, ts: str, posted: dict, opened: datetime, now: datetime, group: str | None = None,

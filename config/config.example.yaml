@@ -3,6 +3,9 @@ slack:
   # Routine reports (`anomaly-alerts routine`) post here so they stay out of the alert channel.
   # If this variable is unset, routine reports use webhook_env instead.
   routine_webhook_env: SLACK_ROUTINE_WEBHOOK_URL
+  # Optional. Added when an alert first fires as critical, or escalates to critical: <!here>,
+  # <!channel>, <@MEMBER_ID> or <!subteam^ID>. Warnings and expected changes never mention.
+  # critical_mention: "<!here>"
   cooldown_minutes: 60
   max_alerts_per_run: 10
   # Optional. With one job per cloud, each routine report would arrive once per cloud. Set this
