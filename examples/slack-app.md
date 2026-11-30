@@ -19,6 +19,7 @@ oauth_config:
     bot:
       - chat:write
       - channels:history
+      - reactions:read
 settings:
   org_deploy_enabled: false
   socket_mode_enabled: false
@@ -26,6 +27,8 @@ settings:
 ```
 
 `channels:history` is for public channels. For a private channel use `groups:history` instead.
+
+`reactions:read` lets the alert job see reactions on its alerts: :eyes: acknowledges an alert (no more reminders until it resolves) and :no_bell: mutes it for 24 hours. Adding a scope to an installed app takes one **Reinstall to Workspace** from the app's *OAuth & Permissions* page; the bot token stays the same. Without the scope, reactions are ignored and everything else works.
 
 ## Create the app
 

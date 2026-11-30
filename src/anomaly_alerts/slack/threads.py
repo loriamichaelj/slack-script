@@ -23,6 +23,7 @@ from .bot import SlackBot
 
 EVENT_TYPE = "anomaly_alerts_alert"
 RESOLVE_AFTER = 2  # quiet runs in a row before an alert counts as resolved
+ACK, MUTE = "eyes", "no_bell"  # reactions on an alert: acknowledge it, or mute it (ADR 10)
 
 
 def _metadata(fingerprint: str) -> dict:
@@ -146,10 +147,19 @@ class AlertThreads:
 
     def follow_up(
         self, fingerprint: str, ts: str, anomaly: Anomaly, payload: dict, opened: datetime, now: datetime,
-        escalated: bool, group: str | None = None, mention: str | None = None,
+        escalated: bool, group: str | None = None, mention: str | None = None, quiet: bool = False,
     ) -> None:
+        """Update the alert to the latest numbers and say so in its thread; quiet (acknowledged)
+        only updates it."""
         self.bot.update(ts, payload, _metadata(fingerprint))
-        self.bot.reply(group or ts, follow_up_text(anomaly, opened, now, escalated, mention), broadcast=escalated)
+        if not quiet:
+            self.bot.reply(group or ts, follow_up_text(anomaly, opened, now, escalated, mention), broadcast=escalated)
+
+    def reactions(self, ts: str) -> dict[str, list[str]]:
+        return self.bot.reactions(ts)
+
+    def note(self, ts: str, text: str) -> None:
+        self.bot.reply(ts, {"text": text, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]})
 
     def resolve(
         self, fingerprint: str, ts: str, posted: dict, opened: datetime, now: datetime, group: str | None = None,

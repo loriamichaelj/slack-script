@@ -16,6 +16,8 @@ from .providers import ProviderPool
 from .slack import blocks
 from .slack.client import SlackError
 from .slack.threads import (
+    ACK,
+    MUTE,
     RESOLVE_AFTER,
     AlertThreads,
     escalated,
@@ -179,7 +181,12 @@ def run(
     for anomaly in found:
         state.still_firing(anomaly.fingerprint)  # an open thread stays open while it fires
 
-    held = [a for a in found if silenced_by(series_name(a.spec, a.series), config.silences, now)]
+    if threads is not None and not dry_run:
+        _read_reactions(threads, state, now)
+    held = [
+        a for a in found
+        if silenced_by(series_name(a.spec, a.series), config.silences, now) or state.muted(a.fingerprint, now)
+    ]
     result.silenced = len(held)
     for anomaly in held:
         log.info("%s: silenced", series_name(anomaly.spec, anomaly.series))
@@ -266,6 +273,39 @@ def _attach_events(pool: ProviderPool, anomaly: Anomaly) -> None:
     log.info("%s: %d log entries found", name, len(anomaly.events))
 
 
+MUTE_FOR = timedelta(hours=24)
+
+
+def _read_reactions(threads: AlertThreads, state: StateStore, now: datetime) -> None:
+    """Act on :eyes: (acknowledge) and :no_bell: (mute for 24 h) on open alerts. Reactions on
+    a group's summary count for every alert in it. A Slack error, such as a missing
+    reactions:read scope, skips this for the run; alerts are unaffected."""
+    seen: dict[str, dict[str, list[str]]] = {}
+    for fp, entry in list(state.open_threads().items()):
+        found: dict[str, list[str]] = {}
+        for ts in filter(None, (entry.get("ts"), entry.get("group"))):
+            if ts not in seen:
+                try:
+                    seen[ts] = threads.reactions(ts)
+                except SlackError as exc:
+                    log.warning("could not read reactions, skipping them this run: %s", exc)
+                    return
+            for name, users in seen[ts].items():
+                found.setdefault(name, []).extend(users)
+        where = entry.get("group") or entry["ts"]
+        try:
+            if found.get(ACK) and not state.acked_by(fp):
+                state.acknowledge(fp, found[ACK][0])
+                threads.note(where, f":eyes: Acknowledged by <@{found[ACK][0]}>: no more reminders until it "
+                                    "resolves. An escalation to critical still posts.")
+            if found.get(MUTE) and not state.mute_applied(fp):
+                state.mute(fp, now + MUTE_FOR, found[MUTE][0])
+                threads.note(where, f":no_bell: Muted by <@{found[MUTE][0]}> for 24 h: nothing more posts about it until "
+                                    f"{blocks.when(now + MUTE_FOR)}.")
+        except SlackError as exc:
+            log.warning("%s: could not note a reaction: %s", fp, exc)
+
+
 def silenced_by(name: str, silences, now: datetime):
     """The silence that holds this alert now, if any."""
     lowered = name.lower()
@@ -306,7 +346,10 @@ def _send_threaded(
             was = open_thread.get("severity")
             group = open_thread.get("group")
             up = escalated(was, anomaly.severity) and not anomaly.expected
-            threads.follow_up(fp, open_thread["ts"], anomaly, payload, opened, now, up, group, mention if up else None)
+            threads.follow_up(
+                fp, open_thread["ts"], anomaly, payload, opened, now, up, group, mention if up else None,
+                quiet=bool(open_thread.get("acked_by")) and not up,
+            )
             state.update_thread(fp, payload, line=summary_line(anomaly))
             if group:
                 state.record(fp, anomaly.severity, now)  # the summary shows the new severity
