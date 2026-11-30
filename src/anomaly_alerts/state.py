@@ -217,10 +217,34 @@ class StateStore:
         """The alert resolved. The cooldown entry stays, so a quick return does not re-alert at
         once, and so does its place in a group, shown as resolved."""
         entry = self._entries.get(fingerprint, {})
-        for key in ("ts", "payload", "opened", "quiet"):
+        for key in ("ts", "payload", "opened", "quiet", "acked_by"):
             entry.pop(key, None)
         if resolved_line is not None and "group" in entry:
             entry["resolved_line"] = resolved_line
+
+    # Reactions on an open alert (ADR 10): acknowledged stops its reminders until it resolves;
+    # muted holds it entirely for a while, across a resolve, like a short silence.
+
+    def acknowledge(self, fingerprint: str, user: str) -> None:
+        self._entries[fingerprint]["acked_by"] = user
+
+    def acked_by(self, fingerprint: str) -> str | None:
+        return (self._entries.get(fingerprint) or {}).get("acked_by")
+
+    def mute(self, fingerprint: str, until: datetime, user: str) -> None:
+        entry = self._entries[fingerprint]
+        entry.update({"muted_until": until.isoformat(), "muted_by": user, "muted_ts": entry.get("ts")})
+
+    def mute_applied(self, fingerprint: str) -> bool:
+        """Whether this open thread's mute reaction was already counted."""
+        entry = self._entries.get(fingerprint) or {}
+        return bool(entry.get("ts")) and entry.get("muted_ts") == entry.get("ts")
+
+    def muted(self, fingerprint: str, now: datetime) -> bool:
+        try:
+            return datetime.fromisoformat(self._entries[fingerprint]["muted_until"]) > now
+        except (KeyError, TypeError, ValueError):
+            return False
 
     def last_saved(self) -> datetime | None:
         """When an alert run last saved this file, or None if none has. Every run saves it."""

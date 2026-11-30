@@ -171,6 +171,7 @@ class FakeThreads:
     def __init__(self, fail=False):
         self.calls, self.fail, self.count = [], fail, 0
         self.mentions, self.opened = [], []
+        self.quiet, self.notes, self.reacted, self.reactions_error = [], [], {}, False
 
     def _maybe_fail(self):
         if self.fail:
@@ -183,10 +184,20 @@ class FakeThreads:
         self.calls.append(("open", payload["text"]))
         return f"ts-{self.count}"
 
-    def follow_up(self, fingerprint, ts, anomaly, payload, opened, now, escalated, group=None, mention=None):
+    def follow_up(self, fingerprint, ts, anomaly, payload, opened, now, escalated, group=None, mention=None,
+                  quiet=False):
         self._maybe_fail()
         self.calls.append(("follow_up", ts, escalated, group))
         self.mentions.append(mention)
+        self.quiet.append(quiet)
+
+    def reactions(self, ts):
+        if self.reactions_error:
+            raise SlackError("missing_scope")
+        return self.reacted.get(ts, {})
+
+    def note(self, ts, text):
+        self.notes.append((ts, text))
 
     def resolve(self, fingerprint, ts, posted, opened, now, group=None):
         self._maybe_fail()
