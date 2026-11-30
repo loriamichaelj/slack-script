@@ -1,5 +1,5 @@
 # One Container Apps job per command, each on its own cron schedule, like the Cloud Run jobs
-# on GCP. All four run the same image, from GitHub's container registry. They start on a
+# on GCP. All five run the same image, from GitHub's container registry. They start on a
 # public placeholder, and the deploy-azure-dev workflow points them at each commit's image.
 # Terraform ignores the image after creation, so deploys and applies never undo each other.
 locals {
@@ -24,6 +24,10 @@ locals {
     "routine-cost" = {
       schedule = "34 13,14 * * *" # local 9, half past
       args     = ["routine", "--kind", "cost", "--config", "inline", "--local-hours", "9"]
+    }
+    "routine-hygiene" = {
+      schedule = "49 13,14 * * 1" # Mondays, local 9 (both UTC hours are still Monday)
+      args     = ["routine", "--kind", "hygiene", "--config", "inline", "--local-hours", "9"]
     }
   }
 
