@@ -40,7 +40,7 @@ _METRIC_KEYS = _TUNING_KEYS | {"name", "provider"}
 
 _SELECTORS = {
     "aws": ({"region", "namespace", "metric"}, {"dimensions", "stat"}),
-    "azure": ({"resource_id", "metric"}, {"aggregation", "namespace", "filter"}),
+    "azure": ({"metric"}, {"resource_id", "resource_type", "scope", "aggregation", "namespace", "filter"}),
     "gcp": ({"project", "metric_type"}, {"filter", "aligner", "reducer", "group_by"}),
 }
 # A metric with one of these keys counts log rows instead of reading a cloud metric.
@@ -198,6 +198,15 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
     selector = _selector(entry, _METRIC_KEYS, _LOG_SELECTORS if logs else _SELECTORS, provider, label)
     if logs and (not isinstance(selector["query"], str) or not selector["query"].strip()):
         raise ConfigError(f"{label}: query must be a non-empty KQL query")
+    if provider == "azure" and not logs:
+        # One resource by ID, or every resource of a type found under a scope on each run (ADR 14).
+        by_type = {"resource_type", "scope"} & set(selector)
+        if ("resource_id" in selector) == bool(by_type) or (by_type and by_type != {"resource_type", "scope"}):
+            raise ConfigError(f"{label}: give either resource_id, or resource_type and scope")
+        if by_type and not re.match(r"^[A-Za-z0-9.]+/[A-Za-z0-9./]+$", str(selector["resource_type"])):
+            raise ConfigError(f"{label}: resource_type must look like Microsoft.App/jobs")
+        if by_type and not re.match(r"^/subscriptions/[0-9a-fA-F-]{36}(/resourceGroups/[\w.()-]+)?$", str(selector["scope"])):
+            raise ConfigError(f"{label}: scope must be /subscriptions/<id> or a resource group under it")
     group_by = selector.get("group_by")
     if group_by is not None and (
         not isinstance(group_by, list) or not group_by
