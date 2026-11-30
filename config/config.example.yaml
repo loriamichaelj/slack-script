@@ -34,14 +34,6 @@ slack:
 state:
   path: .state/alerts.json
 
-# Optional. One routine job can report on every cloud (the metrics and cost accounts below can
-# mix clouds). To show each cloud's alert job in the heartbeat, say where each one keeps its
-# state. Without this, the heartbeat reads state.path as the one alert job.
-# alert_state:
-#   aws: s3://my-bucket/state/alerts.json
-#   azure: https://myaccount.blob.core.windows.net/app/state/alerts.json
-#   gcp: /mnt/app/state/alerts.json
-
 # Optional. Audit alerts (metrics with `events: true`) whose every log entry came from one of
 # these actors are posted as EXPECTED, in grey and never broadcast, instead of as a warning.
 # `match` is case-insensitive, with * as a wildcard. They are still alerts: nothing is hidden.
