@@ -247,6 +247,7 @@ def build_heartbeat_report(
     failed: list[str],
     clouds: dict[str, tuple[int, int]] | None = None,
     alert_jobs: dict[str | None, tuple] | None = None,
+    silences: list[tuple] | None = None,
 ) -> Report:
     """Routine "still alive" message. Lists metrics by name only, never error text.
 
@@ -278,6 +279,9 @@ def build_heartbeat_report(
         body.append(_section(f"*Anomalies now*\n{_listing(items)}"))
     if failed:
         body.append(_section(f"*Could not fetch*\n{_listing([f'`{esc(name)}`' for name in failed])}"))
+    if silences:
+        lines = [f":no_bell: `{esc(match)}` until {when(until)} · {esc(reason)}" for match, until, reason in silences]
+        body.append(_section("*Silenced*\n" + _listing(lines)))
     jobs = alert_jobs or {None: (None, 0)}
     if list(jobs) == [None]:
         body.append(_context(f"Alert job: {_alert_job_text(now, *jobs[None])}"))

@@ -100,6 +100,7 @@ def run_heartbeat(
         failed=failed,
         clouds={p: tuple(c) for p, c in sorted(clouds.items())},
         alert_jobs=alert_jobs,
+        silences=[(s.match, s.until, s.reason) for s in config.silences if s.until > now],
     )
     _post(post, report, now, result, "heartbeat", publish)
     return result

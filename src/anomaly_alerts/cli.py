@@ -251,13 +251,14 @@ def main(argv=None) -> int:
     )
     log.info(
         "run complete: %d metrics fetched, %d anomalies, %d posted, %d in cooldown, %d over limit, "
-        "%d resolved, %d fetch errors, %d post errors",
+        "%d resolved, %d silenced, %d fetch errors, %d post errors",
         result.fetched,
         result.anomalies,
         result.posted,
         result.in_cooldown,
         result.over_limit,
         result.resolved,
+        result.silenced,
         result.fetch_errors,
         result.post_errors,
     )

@@ -41,6 +41,7 @@ class RunResult:
     posted: int = 0
     post_errors: int = 0
     resolved: int = 0
+    silenced: int = 0
 
     @property
     def ok(self) -> bool:
@@ -174,6 +175,15 @@ def run(
         if outcome.anomaly:
             found.append(outcome.anomaly)
     result.anomalies = len(found)
+    firing = {a.fingerprint for a in found}
+    for anomaly in found:
+        state.still_firing(anomaly.fingerprint)  # an open thread stays open while it fires
+
+    held = [a for a in found if silenced_by(series_name(a.spec, a.series), config.silences, now)]
+    result.silenced = len(held)
+    for anomaly in held:
+        log.info("%s: silenced", series_name(anomaly.spec, anomaly.series))
+    found = [a for a in found if a not in held]
 
     fresh = []
     for anomaly in found:
@@ -186,10 +196,6 @@ def run(
     cap = config.slack.max_alerts_per_run
     to_send, held_back = fresh[:cap], fresh[cap:]
     result.over_limit = len(held_back)
-
-    firing = {a.fingerprint for a in found}
-    for anomaly in found:
-        state.still_firing(anomaly.fingerprint)  # an open thread stays open while it fires
 
     for anomaly in to_send:
         if anomaly.spec.events:
@@ -258,6 +264,14 @@ def _attach_events(pool: ProviderPool, anomaly: Anomaly) -> None:
     anomaly.events = list(found)[:EVENTS_SHOWN]
     anomaly.more_events = len(found) > EVENTS_SHOWN
     log.info("%s: %d log entries found", name, len(anomaly.events))
+
+
+def silenced_by(name: str, silences, now: datetime):
+    """The silence that holds this alert now, if any."""
+    lowered = name.lower()
+    return next(
+        (s for s in silences if s.until > now and fnmatch.fnmatchcase(lowered, s.match.lower())), None
+    )
 
 
 def expected_by(anomaly: Anomaly, actors) -> str | None:
