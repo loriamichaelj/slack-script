@@ -528,3 +528,31 @@ class ServiceSpikeTests(unittest.TestCase):
         report = blocks.build_cost_report([s], [])
         self.assertEqual(report.label, "SPIKE")
         self.assertIn("*Jumped:* EC2", str(report.body))
+
+
+class BillingLinkTests(unittest.TestCase):
+    def test_each_cloud_links_to_its_billing_page(self):
+        from anomaly_alerts.cost.report import billing_url
+        self.assertEqual(billing_url(spec()), "https://us-east-1.console.aws.amazon.com/costmanagement/home#/home")
+        self.assertEqual(
+            billing_url(spec("az", "azure", scope="/subscriptions/0000-1111")),
+            "https://portal.azure.com/#blade/Microsoft_Azure_CostManagement/Menu/open/costanalysis/scope/"
+            "%2Fsubscriptions%2F0000-1111",
+        )
+        self.assertEqual(
+            billing_url(spec("g", "gcp", billing_table="p.billing.gcp_billing_export_v1_01ab23_45CD67_89EF01")),
+            "https://console.cloud.google.com/billing/01AB23-45CD67-89EF01/reports",
+        )
+
+    def test_gcp_falls_back_to_the_billing_home_for_an_odd_table_name(self):
+        from anomaly_alerts.cost.report import billing_url
+        self.assertEqual(billing_url(spec("g", "gcp", billing_table="p.d.my_copy")), "https://console.cloud.google.com/billing")
+
+    def test_the_report_carries_the_link_even_before_data_arrives(self):
+        from anomaly_alerts.slack import blocks
+        rows = [DailyCost(DAY - timedelta(days=i), "EC2", 1.0) for i in range(0, 8)]
+        with_data = summarize(spec(), data(rows), DAY, SETTINGS)
+        no_data = summarize(spec(), data(rows[1:]), DAY, SETTINGS)
+        for s in (with_data, no_data):
+            text = all_text(blocks.build_cost_payload(NOW, [s], []))
+            self.assertIn("<https://us-east-1.console.aws.amazon.com/costmanagement/home#/home|Billing console>", text)
