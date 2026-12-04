@@ -14,10 +14,11 @@ GitHub Actions for this repo, the same on every cloud.
 | `deploy-gcp-dev.yml` | deploy gcp dev | app change, or after `tf apply` | builds the image and updates the Cloud Run jobs |
 | `deploy-aws-dev.yml` | deploy aws dev | app change, or after `tf apply` | builds the Lambda image, pushes it to ECR and points the function at it |
 | `deploy-azure-dev.yml` | deploy azure dev | app change, or after `tf apply` | builds the image, pushes it to GitHub's registry and points the six Container Apps jobs at it |
+| `release-publish.yml` | release publish | push of a `v*.*.*` tag, or by hand for an existing tag | checks the tag matches the package version and is on `dev`, runs `pytest`, and publishes a GitHub release with the wheel, sdist and `SHA256SUMS` |
 
 ## Naming
 
-- **Workflow files:** `<area>-<action>[-<cloud>-<env>].yml`. Areas are `ci` (checks), `tf` (Terraform, all clouds) and `deploy` (app releases, one per cloud and environment, such as `deploy-aws-dev.yml`).
+- **Workflow files:** `<area>-<action>[-<cloud>-<env>].yml`. Areas are `ci` (checks), `tf` (Terraform, all clouds) `deploy` (app releases, one per cloud and environment, such as `deploy-aws-dev.yml`) and `release` (versioned GitHub releases).
 - **Workflow `name:`** is the file name with spaces: `tf apply`, `deploy gcp dev`.
 - **Job names** say what and where: `plan gcp/seed`, `apply aws/seed`.
 - **Identities** have the same name on every cloud, as a GCP service account or an AWS role: `tf-planner` (read-only plan), `seed-admin` (applies seed roots), `dev-deployer` (applies and destroys dev roots), `anomaly-runtime` (the app at run time).
