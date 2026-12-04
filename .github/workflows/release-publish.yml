@@ -1,0 +1,114 @@
+name: release publish
+
+# Publishes a GitHub release for a version tag: checks the tag matches the package version and
+# is on dev, runs the tests, builds the wheel and sdist, and attaches them with checksums.
+# Release a version: bump it in pyproject.toml and src/anomaly_alerts/__init__.py through a PR,
+# then tag the merge commit and push the tag:
+#   git tag -a v1.2.3 -m v1.2.3 <merge-sha> && git push origin v1.2.3
+# Run it by hand to rebuild the files of a tag that already exists.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish, such as v1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: check ${{ inputs.tag || github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the tag name
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v1.2.3, got $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Check the tag matches the package version
+        run: |
+          want="${TAG#v}"
+          project=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          package=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anomaly_alerts/__init__.py)
+          if [[ "$project" != "$want" || "$package" != "$want" ]]; then
+            echo "::error::tag $TAG but pyproject.toml says $project and __init__.py says $package"
+            exit 1
+          fi
+
+      - name: Check the tag is on dev
+        run: |
+          git merge-base --is-ancestor HEAD origin/dev \
+            || { echo "::error::$TAG is not on dev; tag a commit that merged into dev"; exit 1; }
+
+  test:
+    name: pytest (${{ matrix.python-version }})
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Test
+        run: pytest -q
+
+  publish:
+    name: publish ${{ inputs.tag || github.ref_name }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # create the release and upload its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build the wheel and sdist
+        run: |
+          pip install "build>=1.2,<2"
+          python -m build
+          cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create the release, or refresh the files of one that exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "$TAG" --generate-notes
+          fi
