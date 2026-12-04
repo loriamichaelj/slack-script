@@ -416,8 +416,9 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
     name = f"*{esc(summary.spec.name)}* ({provider})"
     if show_day:
         name += f" on {summary.day}"
+    link = f" · <{summary.billing_url}|Billing console>" if summary.billing_url else ""
     if summary.total is None:
-        return [_section(f":hourglass_flowing_sand: {name}: no cost data for {summary.day} yet")]
+        return [_section(f":hourglass_flowing_sand: {name}: no cost data for {summary.day} yet{link}")]
     icon = {"over": ":rotating_light:", "warn": ":warning:"}.get(summary.budget_state) or (
         ":chart_with_upwards_trend:" if summary.spike or summary.service_spikes else ":large_green_circle:"
     )
@@ -431,7 +432,7 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
         if summary.projected is not None:
             budget += f", on pace for {money(summary.projected, cur)}"
         fields.append(budget)
-    out = [_section(f"{icon} {name}"), _fields(fields)]
+    out = [_section(f"{icon} {name}{link}"), _fields(fields)]
     if summary.service_spikes:
         out.append(_section(":chart_with_upwards_trend: *Jumped:* " + " · ".join(
             f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}" for x in summary.service_spikes
