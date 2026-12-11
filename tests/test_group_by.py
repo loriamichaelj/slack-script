@@ -1,4 +1,5 @@
 """Metrics split by group_by: one GCP query, one series and one alert per group."""
+
 import json
 import tempfile
 import unittest
@@ -6,12 +7,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+from helpers import BASE, NOW, make_series, make_spec
+
 from anomaly_alerts import config, pipeline, routine
 from anomaly_alerts.config import Config, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.providers.gcp import GcpProvider
 from anomaly_alerts.state import StateStore
-from helpers import BASE, NOW, make_series, make_spec
 
 QUIET_72 = (BASE + [12] * 12)[:72]
 SPIKE_72 = (BASE + [12] * 12)[:69] + [60, 60, 60]
@@ -29,8 +31,10 @@ class FakeClient:
 
 def ts(project, values=(1.0,), metric_labels=None):
     points = [
-        NS(interval=NS(end_time=datetime(2026, 10, 28, 11, 5 * (i + 1), tzinfo=UTC)),
-           value=NS(double_value=v, int64_value=0))
+        NS(
+            interval=NS(end_time=datetime(2026, 10, 28, 11, 5 * (i + 1), tzinfo=UTC)),
+            value=NS(double_value=v, int64_value=0),
+        )
         for i, v in enumerate(values)
     ]
     return NS(
@@ -41,7 +45,11 @@ def ts(project, values=(1.0,), metric_labels=None):
 
 
 def gcp_spec(**selector):
-    base = {"project": "scoping", "metric_type": "logging.googleapis.com/log_entry_count", "group_by": GROUP}
+    base = {
+        "project": "scoping",
+        "metric_type": "logging.googleapis.com/log_entry_count",
+        "group_by": GROUP,
+    }
     base.update(selector)
     return make_spec(name="errors", provider="gcp", selector=base)
 
@@ -64,8 +72,10 @@ class GcpGroupByTests(unittest.TestCase):
 
     def test_one_series_per_project_scoped_to_that_project(self):
         result, _ = self.fetch([ts("proj-a", (1.0, 2.0)), ts("proj-b", (5.0,))])
-        self.assertEqual([(s.group, s.scope, s.resource) for s in result],
-                         [("proj-a", "proj-a", "proj-a"), ("proj-b", "proj-b", "proj-b")])
+        self.assertEqual(
+            [(s.group, s.scope, s.resource) for s in result],
+            [("proj-a", "proj-a", "proj-a"), ("proj-b", "proj-b", "proj-b")],
+        )
         self.assertEqual([p.value for p in result[0].points], [1.0, 2.0])
         self.assertIn("project=proj-a", result[0].console_url)
 
@@ -77,7 +87,9 @@ class GcpGroupByTests(unittest.TestCase):
         self.assertEqual([p.value for p in series.points], [11.0, 2.0])
 
     def test_max_reducer_merges_with_max(self):
-        [series] = self.fetch([ts("proj-a", (1.0, 7.0)), ts("proj-a", (4.0, 2.0))], reducer="REDUCE_MAX")[0]
+        [series] = self.fetch(
+            [ts("proj-a", (1.0, 7.0)), ts("proj-a", (4.0, 2.0))], reducer="REDUCE_MAX"
+        )[0]
         self.assertEqual([p.value for p in series.points], [4.0, 7.0])
 
     def test_mean_reducer_keeps_resource_types_apart(self):
@@ -96,7 +108,9 @@ class GcpGroupByTests(unittest.TestCase):
         result, _ = self.fetch([ts(None, metric_labels={"severity": "ERROR"})], group_by=fields)
         [series] = result
         self.assertEqual(series.group, "(none), ERROR")
-        self.assertEqual(series.scope, "scoping")  # no project label: falls back to the queried project
+        self.assertEqual(
+            series.scope, "scoping"
+        )  # no project label: falls back to the queried project
 
     def test_without_group_by_several_series_is_still_an_error(self):
         fake = FakeClient([ts("a"), ts("b")])
@@ -125,12 +139,16 @@ class GroupedPipelineTests(unittest.TestCase):
         self.posted = []
         self.spec = make_spec(name="errors", provider="gcp")
         self.cfg = Config(SlackConfig("X", 3600, 10), self.state_path, None, [self.spec])
-        self.pool = ProviderPool({"gcp": FakeProvider([grouped(QUIET_72, "proj-a"), grouped(SPIKE_72, "proj-b")])})
+        self.pool = ProviderPool(
+            {"gcp": FakeProvider([grouped(QUIET_72, "proj-a"), grouped(SPIKE_72, "proj-b")])}
+        )
 
     def test_each_group_is_detected_on_its_own(self):
         outcomes = pipeline.scan(self.cfg, self.pool, NOW)
-        self.assertEqual([(o.series.group, bool(o.anomaly)) for o in outcomes],
-                         [("proj-a", False), ("proj-b", True)])
+        self.assertEqual(
+            [(o.series.group, bool(o.anomaly)) for o in outcomes],
+            [("proj-a", False), ("proj-b", True)],
+        )
 
     def test_only_the_spiking_project_alerts_and_is_named(self):
         state = StateStore(self.state_path, 3600)
@@ -141,7 +159,9 @@ class GroupedPipelineTests(unittest.TestCase):
         self.assertIn("GCP · CPUUtilization · proj-b", json.dumps(payload, ensure_ascii=False))
 
     def test_each_group_has_its_own_fingerprint_and_cooldown(self):
-        fingerprints = {o.anomaly.fingerprint for o in pipeline.scan(self.cfg, self.pool, NOW) if o.anomaly}
+        fingerprints = {
+            o.anomaly.fingerprint for o in pipeline.scan(self.cfg, self.pool, NOW) if o.anomaly
+        }
         self.assertEqual(fingerprints, {"gcp|proj-b|proj-b|CPUUtilization|spike"})
         for _ in range(2):
             state = StateStore(self.state_path, 3600)

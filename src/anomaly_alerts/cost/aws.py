@@ -16,7 +16,9 @@ def _default_factory():
     try:
         import boto3
     except ImportError as exc:
-        raise RuntimeError("boto3 is not installed; run: pip install 'anomaly-alerts[aws]'") from exc
+        raise RuntimeError(
+            "boto3 is not installed; run: pip install 'anomaly-alerts[aws]'"
+        ) from exc
     # Cost Explorer has a single endpoint, in us-east-1.
     return boto3.client("ce", region_name="us-east-1")
 
@@ -34,7 +36,10 @@ class AwsCostProvider:
             "TimePeriod": {"Start": start.isoformat(), "End": end.isoformat()},  # End is exclusive
             "Granularity": "DAILY",
             "Metrics": [METRIC],
-            "GroupBy": [{"Type": "DIMENSION", "Key": "SERVICE"}, {"Type": "DIMENSION", "Key": "LINKED_ACCOUNT"}],
+            "GroupBy": [
+                {"Type": "DIMENSION", "Key": "SERVICE"},
+                {"Type": "DIMENSION", "Key": "LINKED_ACCOUNT"},
+            ],
         }
         if linked:
             request["Filter"] = {"Dimensions": {"Key": "LINKED_ACCOUNT", "Values": [str(linked)]}}

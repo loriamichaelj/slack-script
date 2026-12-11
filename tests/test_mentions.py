@@ -4,13 +4,13 @@ from datetime import timedelta
 from pathlib import Path
 
 import yaml
+from helpers import BASE, NOW, make_series, make_spec
+from test_pipeline_e2e import SPIKE_72, FakeProvider, FakeThreads
 
 from anomaly_alerts import config, pipeline
 from anomaly_alerts.config import Config, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.state import StateStore
-from helpers import BASE, NOW, make_series, make_spec
-from test_pipeline_e2e import SPIKE_72, FakeProvider, FakeThreads
 
 WARN_72 = (BASE + [12] * 12)[:69] + [18, 18, 18]  # a smaller step: warning, not critical
 
@@ -25,10 +25,17 @@ class MentionTests(unittest.TestCase):
     def run_at(self, minutes, values, threads=True, mention="<!here>"):
         state = StateStore(self.state, 3600)
         state.load()
-        cfg = Config(SlackConfig("X", 3600, 10, critical_mention=mention), self.state, None, [make_spec()])
+        cfg = Config(
+            SlackConfig("X", 3600, 10, critical_mention=mention), self.state, None, [make_spec()]
+        )
         return pipeline.run(
-            cfg, ProviderPool({"aws": FakeProvider({"cpu": make_series(values)})}), [], state,
-            self.posted.append, NOW + timedelta(minutes=minutes), threads=self.threads if threads else None,
+            cfg,
+            ProviderPool({"aws": FakeProvider({"cpu": make_series(values)})}),
+            [],
+            state,
+            self.posted.append,
+            NOW + timedelta(minutes=minutes),
+            threads=self.threads if threads else None,
         )
 
     def test_a_new_critical_alert_mentions_under_its_header(self):
@@ -62,8 +69,16 @@ class MentionConfigTests(unittest.TestCase):
     def load(self, mention):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.yaml"
-            metric = {"name": "a", "provider": "aws", "region": "r", "namespace": "n", "metric": "m"}
-            path.write_text(yaml.safe_dump({"slack": {"critical_mention": mention}, "metrics": [metric]}))
+            metric = {
+                "name": "a",
+                "provider": "aws",
+                "region": "r",
+                "namespace": "n",
+                "metric": "m",
+            }
+            path.write_text(
+                yaml.safe_dump({"slack": {"critical_mention": mention}, "metrics": [metric]})
+            )
             return config.load(path)
 
     def test_valid_mentions(self):

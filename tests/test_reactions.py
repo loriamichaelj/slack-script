@@ -3,14 +3,14 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
+from helpers import NOW, make_series, make_spec
+from test_pipeline_e2e import BASE, SPIKE_72, FakeProvider, FakeThreads
+
 from anomaly_alerts import pipeline
 from anomaly_alerts.config import Config, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.slack.bot import SlackBot
 from anomaly_alerts.state import StateStore
-from helpers import NOW, make_series, make_spec
-from test_pipeline_e2e import SPIKE_72, FakeProvider, FakeThreads
-from test_pipeline_e2e import BASE
 
 QUIET_72 = (BASE + [12] * 12)[:72]
 
@@ -26,8 +26,15 @@ class ReactionTests(unittest.TestCase):
         state = StateStore(self.state, 3600)
         state.load()
         cfg = Config(SlackConfig("X", 3600, 10), self.state, None, [make_spec()])
-        return pipeline.run(cfg, ProviderPool({"aws": FakeProvider({"cpu": make_series(values)})}), [], state,
-                            self.posted.append, NOW + timedelta(minutes=minutes), threads=self.threads)
+        return pipeline.run(
+            cfg,
+            ProviderPool({"aws": FakeProvider({"cpu": make_series(values)})}),
+            [],
+            state,
+            self.posted.append,
+            NOW + timedelta(minutes=minutes),
+            threads=self.threads,
+        )
 
     def test_eyes_acknowledge_and_silence_the_reminders(self):
         self.run_at(0)
@@ -90,7 +97,12 @@ class BotReactionTests(unittest.TestCase):
 
         def opener(request, timeout):
             sent.append(request.data.decode())
-            return Response({"ok": True, "message": {"reactions": [{"name": "eyes", "users": ["U1"], "count": 1}]}})
+            return Response(
+                {
+                    "ok": True,
+                    "message": {"reactions": [{"name": "eyes", "users": ["U1"], "count": 1}]},
+                }
+            )
 
         bot = SlackBot("xoxb-test", "C1", opener=opener)
         self.assertEqual(bot.reactions("123.4"), {"eyes": ["U1"]})

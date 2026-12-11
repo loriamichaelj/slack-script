@@ -27,7 +27,9 @@ def _sign(x: float) -> int:
 
 
 def _allowed(direction: str, sign: int) -> bool:
-    return direction == BOTH or (direction == SPIKE and sign > 0) or (direction == DROP and sign < 0)
+    return (
+        direction == BOTH or (direction == SPIKE and sign > 0) or (direction == DROP and sign < 0)
+    )
 
 
 def _flat_scores(center: float, window: list[float], threshold: float) -> list[float]:
@@ -44,7 +46,7 @@ def _check_limit(values: list[float], spec: MetricSpec, k: int) -> Detection | N
         end = len(values) - ago
         if k < 1 or end < k:
             return None
-        window = values[end - k:end]
+        window = values[end - k : end]
         if not all((x - limit) * sign > 0 for x in window):
             continue
         weakest = min((x - limit for x in window), key=abs)
@@ -102,7 +104,9 @@ def _check(
     )
 
 
-def evaluate(values: list[float], spec: MetricSpec, seasonal: list[float] | None = None) -> Detection | None:
+def evaluate(
+    values: list[float], spec: MetricSpec, seasonal: list[float] | None = None
+) -> Detection | None:
     """Return a Detection if the tail of values is anomalous for this spec, else None.
     seasonal, when given, is the baseline to score against instead of the earlier values."""
     detector = DETECTORS[spec.detector]

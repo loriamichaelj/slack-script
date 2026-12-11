@@ -11,7 +11,9 @@ class FakeSecrets:
     def get_secret_value(self, SecretId):
         self.calls.append(SecretId)
         if self.fail:
-            raise KeyError("https://hooks.slack.com/services/SECRET")  # must never reach the message
+            raise KeyError(
+                "https://hooks.slack.com/services/SECRET"
+            )  # must never reach the message
         return {"SecretString": self.values[SecretId]}
 
 
@@ -25,8 +27,10 @@ class FakeS3:
 
 class HandlerTests(unittest.TestCase):
     def call(self, event, code=0, env=None):
-        with mock.patch("anomaly_alerts.handler.cli.main", return_value=code) as main, \
-                mock.patch.dict("os.environ", env or {}, clear=True):
+        with (
+            mock.patch("anomaly_alerts.handler.cli.main", return_value=code) as main,
+            mock.patch.dict("os.environ", env or {}, clear=True),
+        ):
             result = handler.lambda_handler(event, None)
         return main.call_args.args[0], result
 
@@ -112,12 +116,16 @@ class SecretTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_local_path_is_untouched(self):
         factory = mock.Mock()
-        self.assertEqual(handler.resolve_config("config/config.yaml", factory), "config/config.yaml")
+        self.assertEqual(
+            handler.resolve_config("config/config.yaml", factory), "config/config.yaml"
+        )
         factory.assert_not_called()
 
     def test_s3_config_is_downloaded(self):
         s3 = FakeS3()
-        path = handler.resolve_config("s3://bkt/conf/config.yaml", lambda service: s3, "/tmp/x.yaml")
+        path = handler.resolve_config(
+            "s3://bkt/conf/config.yaml", lambda service: s3, "/tmp/x.yaml"
+        )
         self.assertEqual(path, "/tmp/x.yaml")
         self.assertEqual(s3.downloads, [("bkt", "conf/config.yaml", "/tmp/x.yaml")])
 

@@ -11,19 +11,19 @@ BASE = [10 + (i % 5) for i in range(60)]
 
 
 def make_spec(**overrides) -> MetricSpec:
-    fields = dict(
-        name="cpu",
-        provider="aws",
-        selector={"region": "us-east-1", "namespace": "AWS/EC2", "metric": "CPUUtilization"},
-        category="cpu",
-        direction="both",
-        lookback_seconds=6 * 3600,
-        period_seconds=300,
-        detector="mad",
-        threshold=3.5,
-        min_points=30,
-        sustained_points=3,
-    )
+    fields = {
+        "name": "cpu",
+        "provider": "aws",
+        "selector": {"region": "us-east-1", "namespace": "AWS/EC2", "metric": "CPUUtilization"},
+        "category": "cpu",
+        "direction": "both",
+        "lookback_seconds": 6 * 3600,
+        "period_seconds": 300,
+        "detector": "mad",
+        "threshold": 3.5,
+        "min_points": 30,
+        "sustained_points": 3,
+    }
     fields.update(overrides)
     return MetricSpec(**fields)
 
@@ -35,14 +35,14 @@ def make_points(values, end=NOW, period=300):
 
 
 def make_series(values, **overrides) -> Series:
-    fields = dict(
-        provider="aws",
-        resource="prod-api",
-        metric="CPUUtilization",
-        unit="",
-        scope="us-east-1",
-        points=make_points(values),
-        console_url="https://console.example.com/metric",
-    )
+    fields = {
+        "provider": "aws",
+        "resource": "prod-api",
+        "metric": "CPUUtilization",
+        "unit": "",
+        "scope": "us-east-1",
+        "points": make_points(values),
+        "console_url": "https://console.example.com/metric",
+    }
     fields.update(overrides)
     return Series(**fields)

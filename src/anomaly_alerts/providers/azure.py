@@ -75,14 +75,18 @@ class AzureProvider:
             subscription = scope.split("/")[2]
 
             def lister(rtype: str, rscope: str) -> list[str]:
-                query = (f"Resources | where type =~ '{rtype}' and id startswith '{rscope}' "
-                         "| project id | order by id asc")
+                query = (
+                    f"Resources | where type =~ '{rtype}' and id startswith '{rscope}' "
+                    "| project id | order by id asc"
+                )
                 return [row["id"] for row in graph._query(subscription, query)]
 
             self._lister = lister
         return sorted(self._lister(resource_type, scope))
 
-    def _fetch_one(self, spec: MetricSpec, resource_id: str, start: datetime, end: datetime) -> Series:
+    def _fetch_one(
+        self, spec: MetricSpec, resource_id: str, start: datetime, end: datetime
+    ) -> Series:
         if self._client is None:
             self._client = _default_client()
         sel = spec.selector
@@ -124,7 +128,9 @@ class AzureProvider:
             console_url=f"https://portal.azure.com/#@/resource{resource_id}/metrics",
         )
 
-    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+    def events(
+        self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int
+    ) -> list[AuditEvent]:
         """The rows a log-query metric counted between start and end, newest first. The same
         query, keeping who, what and which resource (Activity Log column names; a table
         without them gives empty values)."""
@@ -145,14 +151,19 @@ class AzureProvider:
         events = []
         for table in response.tables[:1]:
             columns = [getattr(c, "name", c) for c in table.columns]
-            at = {name: columns.index(name) for name in ("TimeGenerated", "actor_", "action_", "target_")}
+            at = {
+                name: columns.index(name)
+                for name in ("TimeGenerated", "actor_", "action_", "target_")
+            }
             for row in table.rows:
-                events.append(AuditEvent(
-                    time=_aware(row[at["TimeGenerated"]]),
-                    actor=str(row[at["actor_"]] or "unknown"),
-                    action=str(row[at["action_"]] or "?"),
-                    target=str(row[at["target_"]] or ""),
-                ))
+                events.append(
+                    AuditEvent(
+                        time=_aware(row[at["TimeGenerated"]]),
+                        actor=str(row[at["actor_"]] or "unknown"),
+                        action=str(row[at["action_"]] or "?"),
+                        target=str(row[at["target_"]] or ""),
+                    )
+                )
         return events
 
     def _query(self, workspace: str, query: str, start: datetime, end: datetime):
@@ -162,7 +173,9 @@ class AzureProvider:
         else:
             response = self._logs_client.query_workspace(workspace, query, timespan=(start, end))
         if getattr(response, "partial_error", None) is not None or not hasattr(response, "tables"):
-            raise RuntimeError(f"log query returned an error: {getattr(response, 'partial_error', response)}")
+            raise RuntimeError(
+                f"log query returned an error: {getattr(response, 'partial_error', response)}"
+            )
         return response
 
     def _fetch_logs(self, spec: MetricSpec, start: datetime, end: datetime) -> Series:

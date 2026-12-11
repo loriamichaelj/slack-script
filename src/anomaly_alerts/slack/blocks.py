@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC
 
 from ..detectors import DETECTORS, needs_baseline
-from ..models import CRITICAL, SPIKE, Anomaly, series_name
+from ..models import SPIKE, Anomaly, series_name
 
 COLORS = {"critical": "#d1242f", "warning": "#d4a72c", "ok": "#2da44e", "expected": "#8c959f"}
 PROVIDER_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP"}
@@ -34,7 +34,10 @@ class Report:
 
     def payload(self, now) -> dict:
         """The message one cloud posts to a webhook on its own."""
-        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"*{self.title}*"}}, *self.body]
+        blocks = [
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*{self.title}*"}},
+            *self.body,
+        ]
         blocks.append(
             {"type": "context", "elements": [{"type": "mrkdwn", "text": f"Run {when(now)}"}]}
         )
@@ -82,7 +85,9 @@ def duration(seconds: float) -> str:
     return f"{hours} h" + (f" {rest} min" if rest else "")
 
 
-def change_text(observed: float, center: float, direction: str, fixed_limit: bool, unit: str = "") -> str:
+def change_text(
+    observed: float, center: float, direction: str, fixed_limit: bool, unit: str = ""
+) -> str:
     """How far a value moved, in words people read at a glance: 14× usual, -60% vs usual."""
     gap = observed - center
     if fixed_limit:
@@ -136,14 +141,30 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
     ]
     detail = [
         {"type": "context", "elements": [{"type": "mrkdwn", "text": where}]},
-        *([{"type": "context", "elements": [{"type": "mrkdwn", "text": f":information_source: Expected change, by {esc(anomaly.expected)}"}]}]
-          if anomaly.expected else []),
+        *(
+            [
+                {
+                    "type": "context",
+                    "elements": [
+                        {
+                            "type": "mrkdwn",
+                            "text": f":information_source: Expected change, by {esc(anomaly.expected)}",
+                        }
+                    ],
+                }
+            ]
+            if anomaly.expected
+            else []
+        ),
         {"type": "section", "fields": [{"type": "mrkdwn", "text": f} for f in fields]},
     ]
     if anomaly.recent:
         span = duration(len(anomaly.recent) * period)
         detail.append(
-            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Last {span}*  `{sparkline(anomaly.recent)}`"}}
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*Last {span}*  `{sparkline(anomaly.recent)}`"},
+            }
         )
     if anomaly.events is not None:
         detail.append({"type": "section", "text": {"type": "mrkdwn", "text": events_text(anomaly)}})
@@ -152,7 +173,8 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": "*What to check*\n" + "\n".join(f"{i}. {esc(step)}" for i, step in enumerate(steps, 1)),
+                "text": "*What to check*\n"
+                + "\n".join(f"{i}. {esc(step)}" for i, step in enumerate(steps, 1)),
             },
         }
     )
@@ -165,7 +187,11 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
         detail.append({"type": "actions", "elements": buttons})
     how = (
         f"Detector: {spec.detector}"
-        + ("" if fixed_limit else f" ({module.SCORE_LABEL} {det.score:+.1f}, threshold {fmt(spec.threshold)})")
+        + (
+            ""
+            if fixed_limit
+            else f" ({module.SCORE_LABEL} {det.score:+.1f}, threshold {fmt(spec.threshold)})"
+        )
         + f" · Window {_stamp(anomaly.window_start)} to {_stamp(anomaly.window_end)} UTC"
     )
     detail.append({"type": "context", "elements": [{"type": "mrkdwn", "text": how}]})
@@ -176,8 +202,17 @@ def build_payload(anomaly: Anomaly, steps: list[str]) -> dict:
     )
     return {
         "text": fallback,
-        "blocks": [{"type": "header", "text": {"type": "plain_text", "text": header[:150], "emoji": True}}],
-        "attachments": [{"color": COLORS["expected"] if anomaly.expected else COLORS.get(anomaly.severity, COLORS["critical"]), "blocks": detail}],
+        "blocks": [
+            {"type": "header", "text": {"type": "plain_text", "text": header[:150], "emoji": True}}
+        ],
+        "attachments": [
+            {
+                "color": COLORS["expected"]
+                if anomaly.expected
+                else COLORS.get(anomaly.severity, COLORS["critical"]),
+                "blocks": detail,
+            }
+        ],
     }
 
 
@@ -185,7 +220,11 @@ def with_mention(payload: dict, mention: str) -> dict:
     """The payload with a mention under its header, where Slack notifies on it."""
     note = {"type": "section", "text": {"type": "mrkdwn", "text": f"{mention} Critical alert"}}
     blocks_ = list(payload.get("blocks") or [])
-    return {**payload, "text": f"{mention} {payload.get('text', '')}", "blocks": blocks_[:1] + [note] + blocks_[1:]}
+    return {
+        **payload,
+        "text": f"{mention} {payload.get('text', '')}",
+        "blocks": blocks_[:1] + [note] + blocks_[1:],
+    }
 
 
 def events_text(anomaly: Anomaly) -> str:
@@ -195,14 +234,16 @@ def events_text(anomaly: Anomaly) -> str:
     lines = []
     for event in anomaly.events:
         target = f" on `{esc(_short(event.target, 90))}`" if event.target else ""
-        lines.append(f"`{event.time.astimezone(UTC):%H:%M}` *{esc(event.actor)}* {esc(_short(event.action, 80))}{target}")
+        lines.append(
+            f"`{event.time.astimezone(UTC):%H:%M}` *{esc(event.actor)}* {esc(_short(event.action, 80))}{target}"
+        )
     if anomaly.more_events:
         lines.append("_and more in the logs_")
     return ("*What happened* (UTC)\n" + "\n".join(lines))[:2900]
 
 
 def _short(text: str, limit: int) -> str:
-    return text if len(text) <= limit else "…" + text[-(limit - 1):]
+    return text if len(text) <= limit else "…" + text[-(limit - 1) :]
 
 
 def build_overflow_payload(count: int, cap: int) -> dict:
@@ -268,7 +309,8 @@ def build_heartbeat_report(
     ]
     if clouds:
         fields.append(
-            "*By cloud*\n" + " · ".join(f"{PROVIDER_LABELS.get(p, p)} {ok}/{n}" for p, (ok, n) in clouds.items())
+            "*By cloud*\n"
+            + " · ".join(f"{PROVIDER_LABELS.get(p, p)} {ok}/{n}" for p, (ok, n) in clouds.items())
         )
     body = [_fields(fields)]
     if flagged:
@@ -278,15 +320,22 @@ def build_heartbeat_report(
         ]
         body.append(_section(f"*Anomalies now*\n{_listing(items)}"))
     if failed:
-        body.append(_section(f"*Could not fetch*\n{_listing([f'`{esc(name)}`' for name in failed])}"))
+        body.append(
+            _section(f"*Could not fetch*\n{_listing([f'`{esc(name)}`' for name in failed])}")
+        )
     if silences:
-        lines = [f":no_bell: `{esc(match)}` until {when(until)} · {esc(reason)}" for match, until, reason in silences]
+        lines = [
+            f":no_bell: `{esc(match)}` until {when(until)} · {esc(reason)}"
+            for match, until, reason in silences
+        ]
         body.append(_section("*Silenced*\n" + _listing(lines)))
     jobs = alert_jobs or {None: (None, 0)}
     if list(jobs) == [None]:
         body.append(_context(f"Alert job: {_alert_job_text(now, *jobs[None])}"))
     else:
-        lines = [f"{PROVIDER_LABELS.get(p, p)}: {_alert_job_text(now, *job)}" for p, job in jobs.items()]
+        lines = [
+            f"{PROVIDER_LABELS.get(p, p)}: {_alert_job_text(now, *job)}" for p, job in jobs.items()
+        ]
         body.append(_section("*Alert jobs*\n" + "\n".join(lines)))
 
     fallback = (
@@ -395,10 +444,17 @@ def build_digest_report(rows) -> Report:
         blocks.append(
             {
                 "type": "context",
-                "elements": [{"type": "mrkdwn", "text": f":white_check_mark: {len(quiet)} {noun} quiet: {names}"[:2900]}],
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f":white_check_mark: {len(quiet)} {noun} quiet: {names}"[:2900],
+                    }
+                ],
             }
         )
-    fallback = f"Health digest {status}: {len(rows)} {metric_noun}" + "".join(f", {p}" for p in parts)
+    fallback = f"Health digest {status}: {len(rows)} {metric_noun}" + "".join(
+        f", {p}" for p in parts
+    )
     return Report("Health digest", status, level, blocks, fallback)
 
 
@@ -418,9 +474,13 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
         name += f" on {summary.day}"
     link = f" · <{summary.billing_url}|Billing console>" if summary.billing_url else ""
     if summary.total is None:
-        return [_section(f":hourglass_flowing_sand: {name}: no cost data for {summary.day} yet{link}")]
+        return [
+            _section(f":hourglass_flowing_sand: {name}: no cost data for {summary.day} yet{link}")
+        ]
     icon = {"over": ":rotating_light:", "warn": ":warning:"}.get(summary.budget_state) or (
-        ":chart_with_upwards_trend:" if summary.spike or summary.service_spikes else ":large_green_circle:"
+        ":chart_with_upwards_trend:"
+        if summary.spike or summary.service_spikes
+        else ":large_green_circle:"
     )
     cur = summary.currency
     fields = [f"*Day*\n*{money(summary.total, cur)}*{_pct_text(summary.change_pct)}"]
@@ -434,18 +494,32 @@ def _cost_blocks(summary, show_day: bool = False) -> list[dict]:
         fields.append(budget)
     out = [_section(f"{icon} {name}{link}"), _fields(fields)]
     if summary.service_spikes:
-        out.append(_section(":chart_with_upwards_trend: *Jumped:* " + " · ".join(
-            f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}" for x in summary.service_spikes
-        )))
+        out.append(
+            _section(
+                ":chart_with_upwards_trend: *Jumped:* "
+                + " · ".join(
+                    f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}"
+                    for x in summary.service_spikes
+                )
+            )
+        )
     small = []
     if summary.accounts:
-        small.append("Accounts: " + " · ".join(
-            f"{esc(a.account)} {money(a.amount, cur)}{_pct_text(a.change_pct)}" for a in summary.accounts
-        ))
+        small.append(
+            "Accounts: "
+            + " · ".join(
+                f"{esc(a.account)} {money(a.amount, cur)}{_pct_text(a.change_pct)}"
+                for a in summary.accounts
+            )
+        )
     if summary.services:
-        small.append("Top services: " + " · ".join(
-            f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}" for x in summary.services
-        ))
+        small.append(
+            "Top services: "
+            + " · ".join(
+                f"{esc(x.service)} {money(x.amount, cur)}{_pct_text(x.change_pct)}"
+                for x in summary.services
+            )
+        )
     if small:
         out.append(_context("\n".join(small)))
     return out
@@ -486,17 +560,26 @@ def build_cost_report(summaries, failed) -> Report:
         blocks.append(
             {
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": f"Total: *{money(total, currencies.pop())}*{own_days}"},
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"Total: *{money(total, currencies.pop())}*{own_days}",
+                },
             }
         )
     for summary in sorted(summaries, key=lambda s: (not s.flagged, s.spec.name)):
         blocks += _cost_blocks(summary, len(days) > 1)
     if failed:
-        blocks.append(_section("\n".join(
-            f":warning: *{esc(spec.name)}* ({PROVIDER_LABELS.get(spec.provider, spec.provider)}): could not fetch costs"
-            for spec in failed
-        )))
-    parts = [f"{len(summaries) + len(failed)} account{'s' if len(summaries) + len(failed) != 1 else ''}"]
+        blocks.append(
+            _section(
+                "\n".join(
+                    f":warning: *{esc(spec.name)}* ({PROVIDER_LABELS.get(spec.provider, spec.provider)}): could not fetch costs"
+                    for spec in failed
+                )
+            )
+        )
+    parts = [
+        f"{len(summaries) + len(failed)} account{'s' if len(summaries) + len(failed) != 1 else ''}"
+    ]
     if over:
         parts.append(f"{over} over budget")
     if near:
@@ -521,25 +604,38 @@ def build_weekly_report(history: list[dict], costs, failed: list[str], now) -> R
     fields = [
         f"*Alerts sent*\n{sent}",
         f"*Incidents opened*\n{len(opened)}",
-        f"*Resolved*\n{len(lasted)}" + (f" (median {duration(statistics.median(lasted))})" if lasted else ""),
+        f"*Resolved*\n{len(lasted)}"
+        + (f" (median {duration(statistics.median(lasted))})" if lasted else ""),
         f"*Still open*\n{still_open}",
     ]
     body = [_fields(fields)]
-    noisy = sorted((h for h in history if h["sent"]), key=lambda h: (-len(h["sent"]), h["name"]))[:5]
+    noisy = sorted((h for h in history if h["sent"]), key=lambda h: (-len(h["sent"]), h["name"]))[
+        :5
+    ]
     if noisy:
-        body.append(_section("*Noisiest*\n" + "\n".join(f"`{esc(h['name'])}` × {len(h['sent'])}" for h in noisy)))
+        body.append(
+            _section(
+                "*Noisiest*\n" + "\n".join(f"`{esc(h['name'])}` × {len(h['sent'])}" for h in noisy)
+            )
+        )
     if costs:
         lines = []
         for c in costs:
-            change = _pct_text((c.this_week - c.last_week) / c.last_week * 100 if c.last_week else None)
+            change = _pct_text(
+                (c.this_week - c.last_week) / c.last_week * 100 if c.last_week else None
+            )
             label = PROVIDER_LABELS.get(c.provider, c.provider)
-            lines.append(f"*{esc(c.name)}* ({label}): {money(c.this_week, c.currency)} this week, "
-                         f"{money(c.last_week, c.currency)} the week before{change}")
+            lines.append(
+                f"*{esc(c.name)}* ({label}): {money(c.this_week, c.currency)} this week, "
+                f"{money(c.last_week, c.currency)} the week before{change}"
+            )
         body.append(_section("*Spend*\n" + "\n".join(lines)))
     if failed:
         body.append(_context("Could not fetch costs for: " + ", ".join(esc(n) for n in failed)))
     status = "DEGRADED" if failed else "OK"
-    fallback = f"Weekly summary: {sent} alert{'s' if sent != 1 else ''}, {len(opened)} incidents opened"
+    fallback = (
+        f"Weekly summary: {sent} alert{'s' if sent != 1 else ''}, {len(opened)} incidents opened"
+    )
     return Report("Weekly summary", status, "warning" if failed else "ok", body, fallback)
 
 
@@ -571,7 +667,9 @@ def build_hygiene_report(findings, checked: list[str], failed: list[str], days: 
     if failed:
         note += " · could not check: " + ", ".join(_HYGIENE_LABELS.get(c, c) for c in failed)
     body.append(_context(note))
-    fallback = f"Hygiene report {status}: {len(findings)} finding{'s' if len(findings) != 1 else ''}"
+    fallback = (
+        f"Hygiene report {status}: {len(findings)} finding{'s' if len(findings) != 1 else ''}"
+    )
     return Report("Hygiene report", status, level, body, fallback)
 
 

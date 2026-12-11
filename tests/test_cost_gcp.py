@@ -31,7 +31,13 @@ class FakeBigQuery:
 
 
 def row(day, service, amount, currency="USD", account=""):
-    return {"day": day, "service": service, "amount": amount, "currency": currency, "account": account}
+    return {
+        "day": day,
+        "service": service,
+        "amount": amount,
+        "currency": currency,
+        "account": account,
+    }
 
 
 def spec(**selector):
@@ -93,11 +99,14 @@ class GcpCostProviderTests(unittest.TestCase):
         ]
         data, _ = self.fetch(rows)
         self.assertEqual((data.provider, data.scope, data.currency), ("gcp", TABLE, "EUR"))
-        self.assertEqual(data.rows, [
-            DailyCost(date(2026, 10, 27), "Compute Engine", 12.5),
-            DailyCost(date(2026, 10, 28), "Cloud Run", 0.0),
-            DailyCost(date(2026, 10, 28), "Other", 1.5),
-        ])
+        self.assertEqual(
+            data.rows,
+            [
+                DailyCost(date(2026, 10, 27), "Compute Engine", 12.5),
+                DailyCost(date(2026, 10, 28), "Cloud Run", 0.0),
+                DailyCost(date(2026, 10, 28), "Other", 1.5),
+            ],
+        )
 
     def test_rows_carry_the_project_and_the_query_groups_by_it(self):
         data, fake = self.fetch([row(date(2026, 10, 28), "Compute Engine", 2.0, account="proj-a")])
@@ -119,9 +128,11 @@ class GcpCostProviderTests(unittest.TestCase):
         self.assertEqual(self.projects, ["billing-proj"])
 
     def test_missing_bigquery_names_the_extra(self):
-        with mock.patch.dict("sys.modules", {"google.cloud.bigquery": None, "google.cloud": None}):
-            with self.assertRaises(RuntimeError) as ctx:
-                GcpCostProvider().fetch(spec(), date(2026, 10, 1), date(2026, 10, 29))
+        with (
+            mock.patch.dict("sys.modules", {"google.cloud.bigquery": None, "google.cloud": None}),
+            self.assertRaises(RuntimeError) as ctx,
+        ):
+            GcpCostProvider().fetch(spec(), date(2026, 10, 1), date(2026, 10, 29))
         self.assertIn("anomaly-alerts[gcp]", str(ctx.exception))
 
     def test_pool_loads_the_gcp_adapter(self):

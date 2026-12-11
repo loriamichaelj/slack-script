@@ -6,8 +6,7 @@ from datetime import date
 from email.message import Message
 from unittest import mock
 
-from anomaly_alerts.cost import CostProviderPool
-from anomaly_alerts.cost import azure
+from anomaly_alerts.cost import CostProviderPool, azure
 from anomaly_alerts.cost.azure import AzureCostProvider
 from anomaly_alerts.models import CostSpec, DailyCost
 
@@ -54,9 +53,13 @@ class AzureCostProviderTests(unittest.TestCase):
         self.assertEqual(body["type"], "ActualCost")
         self.assertEqual(body["timeframe"], "Custom")
         # Our end date is exclusive; the API's "to" is inclusive.
-        self.assertEqual(body["timePeriod"], {"from": "2026-10-01T00:00:00Z", "to": "2026-10-28T23:59:59Z"})
+        self.assertEqual(
+            body["timePeriod"], {"from": "2026-10-01T00:00:00Z", "to": "2026-10-28T23:59:59Z"}
+        )
         self.assertEqual(body["dataset"]["granularity"], "Daily")
-        self.assertEqual(body["dataset"]["grouping"], [{"type": "Dimension", "name": "ServiceName"}])
+        self.assertEqual(
+            body["dataset"]["grouping"], [{"type": "Dimension", "name": "ServiceName"}]
+        )
 
     def test_scope_slashes_are_normalised(self):
         data, api = self.fetch([page([])], scope="subscriptions/0000/")
@@ -71,17 +74,25 @@ class AzureCostProviderTests(unittest.TestCase):
         ]
         data, _ = self.fetch([page(rows)])
         self.assertEqual((data.provider, data.currency), ("azure", "EUR"))
-        self.assertEqual(data.rows, [
-            DailyCost(date(2026, 10, 27), "Virtual Machines", 12.5),
-            DailyCost(date(2026, 10, 27), "Storage", 0.25),
-            DailyCost(date(2026, 10, 28), "Virtual Machines", 13.0),
-        ])
+        self.assertEqual(
+            data.rows,
+            [
+                DailyCost(date(2026, 10, 27), "Virtual Machines", 12.5),
+                DailyCost(date(2026, 10, 27), "Storage", 0.25),
+                DailyCost(date(2026, 10, 28), "Virtual Machines", 13.0),
+            ],
+        )
 
     def test_columns_are_found_by_name_in_any_order(self):
         columns = [
-            {"name": "ServiceName"}, {"name": "Currency"}, {"name": "UsageDate"}, {"name": "PreTaxCost"},
+            {"name": "ServiceName"},
+            {"name": "Currency"},
+            {"name": "UsageDate"},
+            {"name": "PreTaxCost"},
         ]
-        data, _ = self.fetch([page([["Functions", "USD", "2026-10-28T00:00:00", 4.0]], columns=columns)])
+        data, _ = self.fetch(
+            [page([["Functions", "USD", "2026-10-28T00:00:00", 4.0]], columns=columns)]
+        )
         self.assertEqual(data.rows, [DailyCost(date(2026, 10, 28), "Functions", 4.0)])
 
     def test_blank_service_is_grouped_as_other(self):
@@ -90,7 +101,10 @@ class AzureCostProviderTests(unittest.TestCase):
 
     def test_follows_next_links_with_the_same_query(self):
         pages = [
-            page([[1.0, 20261027, "VM", "USD"]], next_link="https://management.azure.com/next?skiptoken=x"),
+            page(
+                [[1.0, 20261027, "VM", "USD"]],
+                next_link="https://management.azure.com/next?skiptoken=x",
+            ),
             page([[2.0, 20261028, "VM", "USD"]]),
         ]
         data, api = self.fetch(pages)
@@ -112,7 +126,7 @@ class AzureCostProviderTests(unittest.TestCase):
         provider = AzureCostProvider(token=token)
         self.assertEqual(calls, [])
         sent = []
-        fake_post = lambda tok, url, body: sent.append(tok) or page([])  # noqa: E731
+        fake_post = lambda tok, url, body: sent.append(tok) or page([])
         with mock.patch.object(azure, "_http_post", fake_post):
             provider.fetch(spec(), date(2026, 10, 1), date(2026, 10, 29))
             provider.fetch(spec(), date(2026, 10, 1), date(2026, 10, 29))
@@ -135,7 +149,9 @@ def http_error(code, headers=None):
     msg = Message()
     for k, v in (headers or {}).items():
         msg[k] = v
-    return urllib.error.HTTPError("https://x", code, "err", msg, io.BytesIO(b'{"error": "sub 0000"}'))
+    return urllib.error.HTTPError(
+        "https://x", code, "err", msg, io.BytesIO(b'{"error": "sub 0000"}')
+    )
 
 
 class HttpPostTests(unittest.TestCase):
@@ -160,7 +176,9 @@ class HttpPostTests(unittest.TestCase):
         self.assertEqual(json.loads(request.data), {"a": 1})
 
     def test_retries_throttling_using_the_cost_management_header(self):
-        throttled = http_error(429, {"x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after": "7"})
+        throttled = http_error(
+            429, {"x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after": "7"}
+        )
         result, requests, waits = self.post([throttled, {"ok": True}])
         self.assertEqual((result, len(requests), waits), ({"ok": True}, 2, [7.0]))
 

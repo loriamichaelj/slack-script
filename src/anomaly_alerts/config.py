@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
@@ -22,9 +22,25 @@ class ConfigError(Exception):
     pass
 
 
-_TOP_KEYS = {"slack", "state", "actions_file", "defaults", "metrics", "cost", "run_every", "audit", "silences", "hygiene"}
+_TOP_KEYS = {
+    "slack",
+    "state",
+    "actions_file",
+    "defaults",
+    "metrics",
+    "cost",
+    "run_every",
+    "audit",
+    "silences",
+    "hygiene",
+}
 _SLACK_KEYS = {
-    "webhook_env", "routine_webhook_env", "cooldown_minutes", "max_alerts_per_run", "shared_message", "alert_threads",
+    "webhook_env",
+    "routine_webhook_env",
+    "cooldown_minutes",
+    "max_alerts_per_run",
+    "shared_message",
+    "alert_threads",
     "critical_mention",
 }
 _THREAD_KEYS = {"channel", "bot_token_env"}
@@ -32,15 +48,33 @@ _SHARED_KEYS = {"cloud", "clouds", "channel", "bot_token_env", "time_zone"}
 
 # Keys that belong to MetricSpec itself; everything else on a metric is a cloud selector.
 _TUNING_KEYS = {
-    "category", "direction", "lookback", "period", "detector", "threshold",
-    "min_points", "sustained_points", "min_abs_change", "alpha", "fill_missing", "runbook",
-    "severity", "every", "within", "events", "baseline", "seasons",
+    "category",
+    "direction",
+    "lookback",
+    "period",
+    "detector",
+    "threshold",
+    "min_points",
+    "sustained_points",
+    "min_abs_change",
+    "alpha",
+    "fill_missing",
+    "runbook",
+    "severity",
+    "every",
+    "within",
+    "events",
+    "baseline",
+    "seasons",
 }
 _METRIC_KEYS = _TUNING_KEYS | {"name", "provider"}
 
 _SELECTORS = {
     "aws": ({"region", "namespace", "metric"}, {"dimensions", "stat", "group_by"}),
-    "azure": ({"metric"}, {"resource_id", "resource_type", "scope", "aggregation", "namespace", "filter"}),
+    "azure": (
+        {"metric"},
+        {"resource_id", "resource_type", "scope", "aggregation", "namespace", "filter"},
+    ),
     "gcp": ({"project", "metric_type"}, {"filter", "aligner", "reducer", "group_by"}),
 }
 # A metric with one of these keys counts log rows instead of reading a cloud metric.
@@ -49,7 +83,13 @@ _LOG_SELECTORS = {
 }
 
 _COST_KEYS = {
-    "lag_days", "baseline_days", "alert_pct", "min_abs_change", "top_services", "budget_warn_pct", "accounts",
+    "lag_days",
+    "baseline_days",
+    "alert_pct",
+    "min_abs_change",
+    "top_services",
+    "budget_warn_pct",
+    "accounts",
 }
 # Required and optional selector keys per cloud for cost accounts.
 _COST_SELECTORS = {
@@ -124,7 +164,9 @@ class SlackConfig:
     routine_webhook_env: str | None = None  # routine reports use webhook_env when unset
     shared_message: SharedMessage | None = None  # routine reports share one message when set
     alert_threads: AlertThreads | None = None  # alerts are threads when set
-    critical_mention: str | None = None  # such as <!here> or <@U0123>: added when an alert turns critical
+    critical_mention: str | None = (
+        None  # such as <!here> or <@U0123>: added when an alert turns critical
+    )
 
 
 @dataclass(frozen=True)
@@ -141,7 +183,9 @@ class Config:
     metrics: list[MetricSpec]
     cost: CostConfig | None = None  # only routine cost reports need it
     run_every_seconds: int = 300  # how often the alert job runs: metrics with `every` use it
-    expected_actors: tuple[ExpectedActor, ...] = ()  # audit alerts from only these are labelled expected
+    expected_actors: tuple[
+        ExpectedActor, ...
+    ] = ()  # audit alerts from only these are labelled expected
     silences: tuple[Silence, ...] = ()
     hygiene: HygieneConfig | None = None  # only the hygiene report needs it
 
@@ -153,7 +197,9 @@ def parse_duration(value, label: str) -> int:
     return int(match[1]) * _UNIT_SECONDS[match[2]]
 
 
-def _number(source: dict, key: str, default, label: str, *, integer=False, minimum=None, maximum=None):
+def _number(
+    source: dict, key: str, default, label: str, *, integer=False, minimum=None, maximum=None
+):
     raw = source.get(key, default)
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise ConfigError(f"{label}: {key} must be a number, got {raw!r}")
@@ -193,23 +239,36 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
 
     provider = entry.get("provider")
     if provider not in _SELECTORS:
-        raise ConfigError(f"{label}: provider must be one of {sorted(_SELECTORS)}, got {provider!r}")
+        raise ConfigError(
+            f"{label}: provider must be one of {sorted(_SELECTORS)}, got {provider!r}"
+        )
     logs = provider in _LOG_SELECTORS and "workspace_id" in entry
-    selector = _selector(entry, _METRIC_KEYS, _LOG_SELECTORS if logs else _SELECTORS, provider, label)
+    selector = _selector(
+        entry, _METRIC_KEYS, _LOG_SELECTORS if logs else _SELECTORS, provider, label
+    )
     if logs and (not isinstance(selector["query"], str) or not selector["query"].strip()):
         raise ConfigError(f"{label}: query must be a non-empty KQL query")
     if provider == "azure" and not logs:
         # One resource by ID, or every resource of a type found under a scope on each run (ADR 14).
         by_type = {"resource_type", "scope"} & set(selector)
-        if ("resource_id" in selector) == bool(by_type) or (by_type and by_type != {"resource_type", "scope"}):
+        if ("resource_id" in selector) == bool(by_type) or (
+            by_type and by_type != {"resource_type", "scope"}
+        ):
             raise ConfigError(f"{label}: give either resource_id, or resource_type and scope")
-        if by_type and not re.match(r"^[A-Za-z0-9.]+/[A-Za-z0-9./]+$", str(selector["resource_type"])):
+        if by_type and not re.match(
+            r"^[A-Za-z0-9.]+/[A-Za-z0-9./]+$", str(selector["resource_type"])
+        ):
             raise ConfigError(f"{label}: resource_type must look like Microsoft.App/jobs")
-        if by_type and not re.match(r"^/subscriptions/[0-9a-fA-F-]{36}(/resourceGroups/[\w.()-]+)?$", str(selector["scope"])):
-            raise ConfigError(f"{label}: scope must be /subscriptions/<id> or a resource group under it")
+        if by_type and not re.match(
+            r"^/subscriptions/[0-9a-fA-F-]{36}(/resourceGroups/[\w.()-]+)?$", str(selector["scope"])
+        ):
+            raise ConfigError(
+                f"{label}: scope must be /subscriptions/<id> or a resource group under it"
+            )
     group_by = selector.get("group_by")
     if group_by is not None and (
-        not isinstance(group_by, list) or not group_by
+        not isinstance(group_by, list)
+        or not group_by
         or not all(isinstance(f, str) and f.strip() for f in group_by)
     ):
         raise ConfigError(f"{label}: group_by must be a list of label names, got {group_by!r}")
@@ -225,26 +284,40 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
     else:
         # The threshold is the limit itself, so any number goes, and one side must be chosen.
         if "threshold" not in merged:
-            raise ConfigError(f"{label}: detector {detector} needs threshold, the limit to alert past")
+            raise ConfigError(
+                f"{label}: detector {detector} needs threshold, the limit to alert past"
+            )
         threshold = _number(merged, "threshold", 0, label)
         if direction == BOTH:
-            raise ConfigError(f"{label}: detector {detector} needs direction spike (above) or drop (below)")
+            raise ConfigError(
+                f"{label}: detector {detector} needs direction spike (above) or drop (below)"
+            )
     lookback = parse_duration(merged.get("lookback", "24h"), f"{label}: lookback")
     period = parse_duration(merged.get("period", "5m"), f"{label}: period")
     # A fixed limit needs no history, so min_points does not apply to it.
-    min_points = _number(merged, "min_points", 30, label, integer=True, minimum=5) if baseline else 0
+    min_points = (
+        _number(merged, "min_points", 30, label, integer=True, minimum=5) if baseline else 0
+    )
     sustained = _number(merged, "sustained_points", 3, label, integer=True, minimum=1)
     if lookback // period < min_points + sustained:
         raise ConfigError(
             f"{label}: lookback {lookback}s at period {period}s gives {lookback // period} points, "
             f"but min_points + sustained_points needs {min_points + sustained}"
         )
-    every = parse_duration(merged["every"], f"{label}: every") if merged.get("every") is not None else None
+    every = (
+        parse_duration(merged["every"], f"{label}: every")
+        if merged.get("every") is not None
+        else None
+    )
     if every is not None and every % period:
-        raise ConfigError(f"{label}: every must be a whole number of periods ({period}s), got {every}s")
+        raise ConfigError(
+            f"{label}: every must be a whole number of periods ({period}s), got {every}s"
+        )
     within = _number(merged, "within", 1, label, integer=True, minimum=1)
     if within > 1 and baseline:
-        raise ConfigError(f"{label}: within needs the threshold detector, which compares each period to a limit")
+        raise ConfigError(
+            f"{label}: within needs the threshold detector, which compares each period to a limit"
+        )
     if lookback // period < min_points + sustained + within - 1:
         raise ConfigError(
             f"{label}: lookback {lookback}s at period {period}s is too short for within {within}"
@@ -253,7 +326,9 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
     seasons = _number(merged, "seasons", 4, label, integer=True, minimum=1, maximum=8)
     if baseline_kind == "seasonal":
         if not baseline:
-            raise ConfigError(f"{label}: baseline seasonal needs a detector with a baseline, not {detector}")
+            raise ConfigError(
+                f"{label}: baseline seasonal needs a detector with a baseline, not {detector}"
+            )
         if lookback < seasons * 7 * 86400 + 3600:
             raise ConfigError(
                 f"{label}: baseline seasonal with {seasons} seasons needs lookback of at least {seasons * 7}d plus "
@@ -262,10 +337,15 @@ def _build_spec(entry, defaults: dict, index: int) -> MetricSpec:
     events = merged.get("events", False)
     if not isinstance(events, bool):
         raise ConfigError(f"{label}: events must be true or false, got {events!r}")
-    if events and not (logs or str(selector.get("metric_type", "")).startswith("logging.googleapis.com/user/")
-                       or provider == "aws"):
-        raise ConfigError(f"{label}: events needs a log-based metric (GCP logging.googleapis.com/user/..., "
-                          "an AWS metric filter, or an Azure log query)")
+    if events and not (
+        logs
+        or str(selector.get("metric_type", "")).startswith("logging.googleapis.com/user/")
+        or provider == "aws"
+    ):
+        raise ConfigError(
+            f"{label}: events needs a log-based metric (GCP logging.googleapis.com/user/..., "
+            "an AWS metric filter, or an Azure log query)"
+        )
     runbook = merged.get("runbook")
     if runbook is not None and urlparse(str(runbook)).scheme not in ("http", "https"):
         raise ConfigError(f"{label}: runbook must be an http(s) URL, got {runbook!r}")
@@ -307,7 +387,9 @@ def _selector(entry: dict, reserved: set, selectors: dict, provider: str, label:
         raise ConfigError(f"{label}: unknown key(s) {sorted(unknown)} for provider {provider}")
     missing = required - set(selector)
     if missing:
-        raise ConfigError(f"{label}: missing required key(s) {sorted(missing)} for provider {provider}")
+        raise ConfigError(
+            f"{label}: missing required key(s) {sorted(missing)} for provider {provider}"
+        )
     return selector
 
 
@@ -356,9 +438,13 @@ def _build_cost(raw) -> CostConfig:
                 raise ConfigError(f"{label}: budget must be more than 0")
         table = selector.get("billing_table")
         if table is not None and not _BILLING_TABLE.match(str(table)):
-            raise ConfigError(f"{label}: billing_table must look like project.dataset.table, got {table!r}")
+            raise ConfigError(
+                f"{label}: billing_table must look like project.dataset.table, got {table!r}"
+            )
         accounts.append(
-            CostSpec(name=name, provider=provider, selector=selector, budget=budget, lag_days=lag_days)
+            CostSpec(
+                name=name, provider=provider, selector=selector, budget=budget, lag_days=lag_days
+            )
         )
     names = [a.name for a in accounts]
     dupes = sorted({n for n in names if names.count(n) > 1})
@@ -426,7 +512,10 @@ def _build_alert_threads(raw) -> AlertThreads:
     channel = _optional_str(raw, "channel", label)
     if channel is None:
         raise ConfigError(f"{label}: channel is required (the channel ID, such as C0123456789)")
-    return AlertThreads(channel=channel, bot_token_env=_optional_str(raw, "bot_token_env", label) or "SLACK_BOT_TOKEN")
+    return AlertThreads(
+        channel=channel,
+        bot_token_env=_optional_str(raw, "bot_token_env", label) or "SLACK_BOT_TOKEN",
+    )
 
 
 def _build_audit(raw) -> tuple[ExpectedActor, ...]:
@@ -463,11 +552,15 @@ def _build_silences(raw) -> tuple[Silence, ...]:
         until = entry["until"]
         if isinstance(until, str):
             try:
-                until = datetime.fromisoformat(until.replace("Z", "+00:00"))
+                until = datetime.fromisoformat(until)
             except ValueError:
-                raise ConfigError(f"{label}: until must be a time like 2026-12-01T09:00:00Z, got {until!r}") from None
+                raise ConfigError(
+                    f"{label}: until must be a time like 2026-12-01T09:00:00Z, got {until!r}"
+                ) from None
         if not isinstance(until, datetime) or until.tzinfo is None:
-            raise ConfigError(f"{label}: until must be a time with its zone, like 2026-12-01T09:00:00Z")
+            raise ConfigError(
+                f"{label}: until must be a time with its zone, like 2026-12-01T09:00:00Z"
+            )
         silences.append(Silence(match=match, until=until, reason=reason))
     return tuple(silences)
 
@@ -476,7 +569,9 @@ def _build_hygiene(raw) -> HygieneConfig:
     label = "hygiene"
     if not isinstance(raw, dict):
         raise ConfigError(f"{label}: must be a mapping")
-    unknown = set(raw) - {"days", "min_amount", "domains", "domain_warn_days"} - set(_HYGIENE_CLOUDS)
+    unknown = (
+        set(raw) - {"days", "min_amount", "domains", "domain_warn_days"} - set(_HYGIENE_CLOUDS)
+    )
     if unknown:
         raise ConfigError(f"{label}: unknown key(s) {sorted(unknown)}")
     clouds = {}
@@ -489,10 +584,14 @@ def _build_hygiene(raw) -> HygieneConfig:
         bad = set(settings) - required - optional
         missing = required - set(settings)
         if bad or missing:
-            raise ConfigError(f"{label}.{cloud}: unknown {sorted(bad)} or missing {sorted(missing)} key(s)")
+            raise ConfigError(
+                f"{label}.{cloud}: unknown {sorted(bad)} or missing {sorted(missing)} key(s)"
+            )
         table = settings.get("billing_table")
         if table is not None and not _BILLING_TABLE.match(str(table)):
-            raise ConfigError(f"{label}.gcp: billing_table must look like project.dataset.table, got {table!r}")
+            raise ConfigError(
+                f"{label}.gcp: billing_table must look like project.dataset.table, got {table!r}"
+            )
         clouds[cloud] = dict(settings)
     domains = raw.get("domains") or []
     if not isinstance(domains, list) or not all(isinstance(d, str) and "." in d for d in domains):
@@ -529,7 +628,9 @@ def load(path: str | Path) -> Config:
     slack = SlackConfig(
         webhook_env=str(slack_raw.get("webhook_env", "SLACK_WEBHOOK_URL")),
         cooldown_seconds=int(_number(slack_raw, "cooldown_minutes", 60, "slack", minimum=0) * 60),
-        max_alerts_per_run=_number(slack_raw, "max_alerts_per_run", 10, "slack", integer=True, minimum=1),
+        max_alerts_per_run=_number(
+            slack_raw, "max_alerts_per_run", 10, "slack", integer=True, minimum=1
+        ),
         routine_webhook_env=_optional_str(slack_raw, "routine_webhook_env", "slack"),
         shared_message=(
             _build_shared_message(slack_raw["shared_message"])

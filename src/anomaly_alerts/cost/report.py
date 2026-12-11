@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import dataclass, field
 import calendar
 import re
+from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from urllib.parse import quote
 
@@ -48,7 +48,9 @@ class CostSummary:
     month_to_date: float
     services: list[ServiceCost] = field(default_factory=list)
     spike: bool = False
-    accounts: list[AccountCost] = field(default_factory=list)  # only when 2 or more accounts have spend
+    accounts: list[AccountCost] = field(
+        default_factory=list
+    )  # only when 2 or more accounts have spend
     budget: float | None = None
     projected: float | None = None  # month-end estimate from the month to date
     budget_state: str | None = None  # None without a budget, then "ok", "warn" or "over"
@@ -70,7 +72,9 @@ class CostSummary:
 
 
 # The export table is named after the billing account: gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX.
-_GCP_EXPORT = re.compile(r"gcp_billing_export_(?:resource_)?v1_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})$")
+_GCP_EXPORT = re.compile(
+    r"gcp_billing_export_(?:resource_)?v1_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})$"
+)
 
 
 def billing_url(spec: CostSpec) -> str | None:
@@ -108,10 +112,14 @@ def _pct(value: float | None, base: float | None) -> float | None:
 _MIN_DAYS_TO_PROJECT = 5
 
 
-def _budget_state(month_to_date: float, projected: float | None, budget: float, settings: CostSettings) -> str:
+def _budget_state(
+    month_to_date: float, projected: float | None, budget: float, settings: CostSettings
+) -> str:
     if month_to_date > budget:
         return "over"
-    if month_to_date >= budget * settings.budget_warn_pct / 100 or (projected is not None and projected > budget):
+    if month_to_date >= budget * settings.budget_warn_pct / 100 or (
+        projected is not None and projected > budget
+    ):
         return "warn"
     return "ok"
 
@@ -126,8 +134,10 @@ def summarize(spec: CostSpec, data: CostData, day: date, settings: CostSettings)
     baseline_days = [day - timedelta(days=i) for i in range(1, settings.baseline_days + 1)]
     seen = [d for d in baseline_days if d in by_day]
     baseline = sum(by_day[d] for d in seen) / len(seen) if seen else None
-    total = by_day[day] if day in by_day else None
-    month_to_date = sum(v for d, v in by_day.items() if d.replace(day=1) == day.replace(day=1) and d <= day)
+    total = by_day.get(day, None)
+    month_to_date = sum(
+        v for d, v in by_day.items() if d.replace(day=1) == day.replace(day=1) and d <= day
+    )
 
     services, service_spikes = [], []
     for service, days in by_service_day.items():
@@ -182,7 +192,9 @@ def summarize(spec: CostSpec, data: CostData, day: date, settings: CostSettings)
         days_in_month = calendar.monthrange(day.year, day.month)[1]
         if day.day >= _MIN_DAYS_TO_PROJECT:
             summary.projected = month_to_date / day.day * days_in_month
-        summary.budget_state = _budget_state(month_to_date, summary.projected, spec.budget, settings)
+        summary.budget_state = _budget_state(
+            month_to_date, summary.projected, spec.budget, settings
+        )
     change = summary.change_pct
     summary.spike = (
         change is not None

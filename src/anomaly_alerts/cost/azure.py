@@ -10,8 +10,8 @@ import json
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import date, timedelta
-from typing import Callable
 
 from ..models import CostData, CostSpec, DailyCost
 
@@ -51,7 +51,9 @@ def _retry_wait(headers, attempt: int) -> float:
     return min(2.0 ** (attempt + 1), MAX_RETRY_WAIT)
 
 
-def _http_post(token: str, url: str, body: dict, *, opener=urllib.request.urlopen, sleep=time.sleep) -> dict:
+def _http_post(
+    token: str, url: str, body: dict, *, opener=urllib.request.urlopen, sleep=time.sleep
+) -> dict:
     data = json.dumps(body).encode()
     for attempt in range(MAX_RETRIES + 1):
         request = urllib.request.Request(
@@ -105,12 +107,17 @@ class AzureCostProvider:
 
     def fetch(self, spec: CostSpec, start: date, end: date) -> CostData:
         scope = "/" + str(spec.selector["scope"]).strip().strip("/")
-        url = f"{ENDPOINT}{scope}/providers/Microsoft.CostManagement/query?api-version={API_VERSION}"
+        url = (
+            f"{ENDPOINT}{scope}/providers/Microsoft.CostManagement/query?api-version={API_VERSION}"
+        )
         last_day = end - timedelta(days=1)  # the API's "to" is inclusive; ours is not
         body = {
             "type": "ActualCost",
             "timeframe": "Custom",
-            "timePeriod": {"from": f"{start.isoformat()}T00:00:00Z", "to": f"{last_day.isoformat()}T23:59:59Z"},
+            "timePeriod": {
+                "from": f"{start.isoformat()}T00:00:00Z",
+                "to": f"{last_day.isoformat()}T23:59:59Z",
+            },
             "dataset": {
                 "granularity": "Daily",
                 "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},

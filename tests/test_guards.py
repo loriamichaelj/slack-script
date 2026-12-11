@@ -1,7 +1,8 @@
 import unittest
 
-from anomaly_alerts.detectors.guards import evaluate
 from helpers import BASE, make_spec
+
+from anomaly_alerts.detectors.guards import evaluate
 
 
 class GuardTests(unittest.TestCase):

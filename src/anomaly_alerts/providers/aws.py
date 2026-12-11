@@ -19,7 +19,9 @@ def _default_factory(region: str, service: str = "cloudwatch"):
     try:
         import boto3
     except ImportError as exc:
-        raise RuntimeError("boto3 is not installed; run: pip install 'anomaly-alerts[aws]'") from exc
+        raise RuntimeError(
+            "boto3 is not installed; run: pip install 'anomaly-alerts[aws]'"
+        ) from exc
     return boto3.client(service, region_name=region)
 
 
@@ -29,8 +31,18 @@ def _ms(dt: datetime) -> int:
 
 # Request fields that name what a call acted on, most specific first.
 _TARGET_KEYS = (
-    "roleName", "userName", "groupName", "policyArn", "keyId", "bucketName", "groupId", "trailName",
-    "name", "logGroupName", "accountId", "targetId",
+    "roleName",
+    "userName",
+    "groupName",
+    "policyArn",
+    "keyId",
+    "bucketName",
+    "groupId",
+    "trailName",
+    "name",
+    "logGroupName",
+    "accountId",
+    "targetId",
 )
 
 
@@ -46,7 +58,7 @@ def _actor(identity: dict) -> str:
 
 def _event(record: dict, fallback: datetime) -> AuditEvent:
     try:
-        when = datetime.fromisoformat(str(record.get("eventTime", "")).replace("Z", "+00:00"))
+        when = datetime.fromisoformat(str(record.get("eventTime", "")))
     except ValueError:
         when = fallback
     params = record.get("requestParameters") or {}
@@ -57,7 +69,9 @@ def _event(record: dict, fallback: datetime) -> AuditEvent:
     return AuditEvent(
         time=when,
         actor=_actor(record.get("userIdentity") or {}),
-        action=f"{service}:{record.get('eventName', '?')}" if service else str(record.get("eventName", "?")),
+        action=f"{service}:{record.get('eventName', '?')}"
+        if service
+        else str(record.get("eventName", "?")),
         target=target,
     )
 
@@ -69,16 +83,21 @@ class AwsProvider:
         self._clients: dict[str, object] = {}
         self._logs_clients: dict[str, object] = {}
 
-    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+    def events(
+        self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int
+    ) -> list[AuditEvent]:
         """The trail entries a metric filter counted between start and end, newest first."""
         sel = spec.selector
         region = sel["region"]
         if region not in self._logs_clients:
             self._logs_clients[region] = self._logs_factory(region)
         logs = self._logs_clients[region]
-        filters = logs.describe_metric_filters(
-            metricName=sel["metric"], metricNamespace=sel["namespace"]
-        ).get("metricFilters") or []
+        filters = (
+            logs.describe_metric_filters(
+                metricName=sel["metric"], metricNamespace=sel["namespace"]
+            ).get("metricFilters")
+            or []
+        )
         if not filters:
             raise ValueError(f"no metric filter makes {sel['namespace']}/{sel['metric']}")
         found = []
@@ -116,7 +135,8 @@ class AwsProvider:
         sel = spec.selector
         region = sel["region"]
         dimensions = [
-            {"Name": name, "Value": str(value)} for name, value in (sel.get("dimensions") or {}).items()
+            {"Name": name, "Value": str(value)}
+            for name, value in (sel.get("dimensions") or {}).items()
         ]
         query = {
             "Id": "m0",
@@ -139,7 +159,8 @@ class AwsProvider:
         ):
             for result in page.get("MetricDataResults", []):
                 points.extend(
-                    Point(ts, float(value)) for ts, value in zip(result["Timestamps"], result["Values"])
+                    Point(ts, float(value))
+                    for ts, value in zip(result["Timestamps"], result["Values"])
                 )
         points.sort(key=lambda p: p.ts)
         return Series(
@@ -161,7 +182,9 @@ class AwsProvider:
         fixed = {name: str(value) for name, value in (sel.get("dimensions") or {}).items()}
         wanted = set(group_by) | set(fixed)
         client = self._client(region)
-        filters = [{"Name": n} for n in group_by] + [{"Name": n, "Value": v} for n, v in fixed.items()]
+        filters = [{"Name": n} for n in group_by] + [
+            {"Name": n, "Value": v} for n, v in fixed.items()
+        ]
         found = []
         for page in client.get_paginator("list_metrics").paginate(
             Namespace=sel["namespace"], MetricName=sel["metric"], Dimensions=filters
@@ -177,8 +200,11 @@ class AwsProvider:
             {
                 "Id": f"m{i}",
                 "MetricStat": {
-                    "Metric": {"Namespace": sel["namespace"], "MetricName": sel["metric"],
-                               "Dimensions": [{"Name": n, "Value": v} for n, v in dims.items()]},
+                    "Metric": {
+                        "Namespace": sel["namespace"],
+                        "MetricName": sel["metric"],
+                        "Dimensions": [{"Name": n, "Value": v} for n, v in dims.items()],
+                    },
                     "Period": spec.period_seconds,
                     "Stat": sel.get("stat", "Average"),
                 },
@@ -192,15 +218,20 @@ class AwsProvider:
         ):
             for result in page.get("MetricDataResults", []):
                 points[result["Id"]].extend(
-                    Point(ts, float(value)) for ts, value in zip(result["Timestamps"], result["Values"])
+                    Point(ts, float(value))
+                    for ts, value in zip(result["Timestamps"], result["Values"])
                 )
         series = []
         for i, dims in enumerate(found):
             group = ", ".join(dims[n] for n in group_by)
-            series.append(self._series(spec, group, sorted(points[f"m{i}"], key=lambda p: p.ts), region))
+            series.append(
+                self._series(spec, group, sorted(points[f"m{i}"], key=lambda p: p.ts), region)
+            )
         return series
 
-    def _series(self, spec: MetricSpec, group: str | None, points: list[Point], region: str) -> Series:
+    def _series(
+        self, spec: MetricSpec, group: str | None, points: list[Point], region: str
+    ) -> Series:
         sel = spec.selector
         return Series(
             provider="aws",
@@ -212,4 +243,3 @@ class AwsProvider:
             console_url=f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#metricsV2:",
             group=group,
         )
-

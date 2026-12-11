@@ -3,13 +3,16 @@ import json
 import unittest
 import urllib.error
 
+from helpers import NOW, make_series, make_spec
+
 from anomaly_alerts.models import Anomaly, Detection
 from anomaly_alerts.slack import blocks
 from anomaly_alerts.slack.client import SlackError, post
-from helpers import NOW, make_series, make_spec
 
 
-def make_anomaly(severity="critical", runbook="https://wiki.example.com/rb", name="alb-5xx", console=True):
+def make_anomaly(
+    severity="critical", runbook="https://wiki.example.com/rb", name="alb-5xx", console=True
+):
     detection = Detection("spike", severity, 41.2, 412.0, 6.0, 1.0, 3)
     series = make_series([1, 2, 3, 9], metric="HTTPCode_Target_5XX_Count")
     if not console:
@@ -53,7 +56,9 @@ class BlockTests(unittest.TestCase):
         self.assertIn("*Lasting*\n15 min (3 periods)", text)
         self.assertIn("*Started*\n<!date^", text)
         self.assertIn("*What to check*\n1. Check deploys\n2. Check logs", text)
-        self.assertIn("modified z +41.2, threshold 3.5", text)  # the statistics stay, in small print
+        self.assertIn(
+            "modified z +41.2, threshold 3.5", text
+        )  # the statistics stay, in small print
 
     def test_change_reads_as_a_multiple_or_a_percentage(self):
         self.assertEqual(blocks.change_text(412, 6, "spike", False), "69× usual")
@@ -64,19 +69,28 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(blocks.change_text(0.2, 0.5, "drop", True), "0.3 below the limit")
 
     def test_times_show_in_the_readers_time_zone(self):
-        self.assertEqual(blocks.when(NOW), "<!date^1793188800^{date_short_pretty} at {time}|2026-10-28 12:00 UTC>")
-        self.assertEqual([blocks.duration(s) for s in (300, 3600, 5400)], ["5 min", "1 h", "1 h 30 min"])
+        self.assertEqual(
+            blocks.when(NOW),
+            "<!date^1793188800^{date_short_pretty} at {time}|2026-10-28 12:00 UTC>",
+        )
+        self.assertEqual(
+            [blocks.duration(s) for s in (300, 3600, 5400)], ["5 min", "1 h", "1 h 30 min"]
+        )
 
     def test_warning_uses_its_own_colour_and_icon(self):
         payload = blocks.build_payload(make_anomaly("warning"), ["x"])
         self.assertEqual(payload["attachments"][0]["color"], blocks.COLORS["warning"])
-        self.assertTrue(payload["blocks"][0]["text"]["text"].startswith(":large_orange_circle: WARNING"))
+        self.assertTrue(
+            payload["blocks"][0]["text"]["text"].startswith(":large_orange_circle: WARNING")
+        )
 
     def test_buttons_for_console_and_runbook(self):
         payload = blocks.build_payload(make_anomaly(), ["x"])
-        actions = [b for b in payload["attachments"][0]["blocks"] if b["type"] == "actions"][0]
-        self.assertEqual([b["url"] for b in actions["elements"]],
-                         ["https://console.example.com/metric", "https://wiki.example.com/rb"])
+        actions = next(b for b in payload["attachments"][0]["blocks"] if b["type"] == "actions")
+        self.assertEqual(
+            [b["url"] for b in actions["elements"]],
+            ["https://console.example.com/metric", "https://wiki.example.com/rb"],
+        )
 
     def test_no_buttons_when_there_are_no_links(self):
         payload = blocks.build_payload(make_anomaly(runbook=None, console=False), ["x"])
@@ -86,7 +100,9 @@ class BlockTests(unittest.TestCase):
         payload = blocks.build_payload(make_anomaly(name="a<b>&c"), ["use <b>bold</b>"])
         text = self.texts(payload)
         self.assertIn("use &lt;b&gt;bold&lt;/b&gt;", text)
-        self.assertIn("a<b>&c", payload["blocks"][0]["text"]["text"])  # plain text needs no escaping
+        self.assertIn(
+            "a<b>&c", payload["blocks"][0]["text"]["text"]
+        )  # plain text needs no escaping
 
     def test_blocks_stay_within_slack_limits(self):
         payload = blocks.build_payload(make_anomaly(name="n" * 300), ["x"] * 5)
@@ -95,7 +111,9 @@ class BlockTests(unittest.TestCase):
         for block in payload["attachments"][0]["blocks"]:
             if block["type"] == "section":
                 self.assertLessEqual(len(block.get("fields", [])), 10)
-                for text in [block.get("text", {}).get("text", "")] + [f["text"] for f in block.get("fields", [])]:
+                for text in [block.get("text", {}).get("text", "")] + [
+                    f["text"] for f in block.get("fields", [])
+                ]:
                     self.assertLessEqual(len(text), 2000)
 
     def test_sparkline(self):
@@ -105,7 +123,14 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(blocks.sparkline([]), "")
 
     def test_number_formatting(self):
-        cases = {0: "0", 6.0: "6", 6.5: "6.5", 12.345: "12.35", 0.00123: "0.00123", 1234567.0: "1,234,567"}
+        cases = {
+            0: "0",
+            6.0: "6",
+            6.5: "6.5",
+            12.345: "12.35",
+            0.00123: "0.00123",
+            1234567.0: "1,234,567",
+        }
         for value, expected in cases.items():
             with self.subTest(value=value):
                 self.assertEqual(blocks.fmt(value), expected)
@@ -180,7 +205,13 @@ class ClientTests(unittest.TestCase):
     def test_gives_up_after_retries_without_leaking_the_url(self):
         opener = self.opener(http_error(503))
         with self.assertRaises(SlackError) as ctx:
-            post("https://hooks.example/secret-token", {}, retries=2, opener=opener, sleep=lambda s: None)
+            post(
+                "https://hooks.example/secret-token",
+                {},
+                retries=2,
+                opener=opener,
+                sleep=lambda s: None,
+            )
         self.assertEqual(len(opener.calls), 3)
         self.assertNotIn("secret", str(ctx.exception))
 
@@ -197,18 +228,28 @@ if __name__ == "__main__":
 class ThreadMessageTests(unittest.TestCase):
     def test_resolved_message_keeps_the_alert_and_turns_green(self):
         from datetime import timedelta
+
         from anomaly_alerts.slack import threads
+
         posted = blocks.build_payload(make_anomaly(), ["x"])
         resolved = threads.resolved_payload(posted, NOW, NOW + timedelta(minutes=95))
-        self.assertEqual(resolved["blocks"][0]["text"]["text"], ":white_check_mark: RESOLVED · alb-5xx")
+        self.assertEqual(
+            resolved["blocks"][0]["text"]["text"], ":white_check_mark: RESOLVED · alb-5xx"
+        )
         self.assertEqual(resolved["attachments"][0]["color"], blocks.COLORS["ok"])
-        self.assertIn("after 1 h 35 min", resolved["attachments"][0]["blocks"][0]["elements"][0]["text"])
+        self.assertIn(
+            "after 1 h 35 min", resolved["attachments"][0]["blocks"][0]["elements"][0]["text"]
+        )
         self.assertTrue(resolved["text"].startswith("[RESOLVED] AWS alb-5xx"))
-        self.assertEqual(posted["blocks"][0]["text"]["text"], ":red_circle: CRITICAL · alb-5xx")  # untouched
+        self.assertEqual(
+            posted["blocks"][0]["text"]["text"], ":red_circle: CRITICAL · alb-5xx"
+        )  # untouched
 
     def test_follow_up_says_how_long_and_where_it_is_now(self):
         from datetime import timedelta
+
         from anomaly_alerts.slack import threads
+
         msg = threads.follow_up_text(make_anomaly(), NOW, NOW + timedelta(hours=2), escalated=False)
         self.assertIn(":repeat: *Still firing* after 2 h: ↑ 412 (69× usual)", msg["text"])
         up = threads.follow_up_text(make_anomaly(), NOW, NOW + timedelta(hours=1), escalated=True)
@@ -220,14 +261,23 @@ class ThreadMessageTests(unittest.TestCase):
 class BotReplyTests(unittest.TestCase):
     def test_reply_posts_in_the_thread(self):
         from anomaly_alerts.slack.bot import SlackBot
+
         sent = []
 
         class Resp:
             status = 200
-            def __init__(self, body): self.body = body
-            def read(self): return self.body
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
+
+            def __init__(self, body):
+                self.body = body
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
 
         def opener(request, timeout):
             sent.append(json.loads(request.data))
@@ -235,24 +285,40 @@ class BotReplyTests(unittest.TestCase):
 
         ts = SlackBot("xoxb-test", "C1", opener=opener).reply("1.0", {"text": "hi"}, broadcast=True)
         self.assertEqual(ts, "2.0")
-        self.assertEqual((sent[0]["thread_ts"], sent[0]["reply_broadcast"], sent[0]["channel"]), ("1.0", True, "C1"))
+        self.assertEqual(
+            (sent[0]["thread_ts"], sent[0]["reply_broadcast"], sent[0]["channel"]),
+            ("1.0", True, "C1"),
+        )
 
 
 class GroupMessageTests(unittest.TestCase):
     def test_summary_lists_each_alert_and_counts_the_resolved(self):
         from datetime import timedelta
+
         from anomaly_alerts.slack import threads
+
         line = threads.summary_line(make_anomaly())
         self.assertEqual(line, ":red_circle: *alb-5xx* (AWS) · 69× usual")
         members = [
             {"ts": "1", "line": line, "severity": "critical"},
-            {"line": ":large_orange_circle: *mem* (AWS) · +50% vs usual", "severity": "warning",
-             "resolved_line": threads.resolved_line(":large_orange_circle: *mem* (AWS) · +50% vs usual", NOW, NOW + timedelta(minutes=40))},
+            {
+                "line": ":large_orange_circle: *mem* (AWS) · +50% vs usual",
+                "severity": "warning",
+                "resolved_line": threads.resolved_line(
+                    ":large_orange_circle: *mem* (AWS) · +50% vs usual",
+                    NOW,
+                    NOW + timedelta(minutes=40),
+                ),
+            },
         ]
         payload = threads.group_payload(members)
-        self.assertEqual(payload["blocks"][0]["text"]["text"], ":red_circle: 2 alerts at once · 1 resolved")
+        self.assertEqual(
+            payload["blocks"][0]["text"]["text"], ":red_circle: 2 alerts at once · 1 resolved"
+        )
         body = payload["attachments"][0]["blocks"][0]["text"]["text"]
         self.assertIn(":white_check_mark: *mem* (AWS) · resolved after 40 min", body)
         self.assertEqual(payload["attachments"][0]["color"], blocks.COLORS["critical"])
         done = threads.group_payload([{**members[0], "ts": None, "resolved_line": "x"}, members[1]])
-        self.assertEqual(done["blocks"][0]["text"]["text"], ":white_check_mark: RESOLVED · 2 alerts")
+        self.assertEqual(
+            done["blocks"][0]["text"]["text"], ":white_check_mark: RESOLVED · 2 alerts"
+        )

@@ -25,9 +25,18 @@ def registry():
 
 
 def select(*args, **env):
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("ONLY_", "FOR_", "BEFORE", "GCP_", "AWS_", "AZURE_"))}
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("ONLY_", "FOR_", "BEFORE", "GCP_", "AWS_", "AZURE_"))
+    }
     result = subprocess.run(
-        [str(SELECT), *args], capture_output=True, text=True, env={**clean, **env}, cwd=ROOT, check=True
+        [str(SELECT), *args],
+        capture_output=True,
+        text=True,
+        env={**clean, **env},
+        cwd=ROOT,
+        check=True,
     )
     return [f"{r['cloud']}/{r['root']}" for r in json.loads(result.stdout)]
 
@@ -55,7 +64,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
     def test_every_seed_and_dev_root_in_terraform_is_registered_or_exempt(self):
-        on_disk = {f"{p.parent.name}/{p.name}" for p in (ROOT / "terraform").glob("*/*") if p.is_dir()}
+        on_disk = {
+            f"{p.parent.name}/{p.name}" for p in (ROOT / "terraform").glob("*/*") if p.is_dir()
+        }
         listed = {f"{e['cloud']}/{e['root']}" for e in registry()}
         self.assertEqual(on_disk - listed, set(), "a Terraform root is missing from the registry")
 
@@ -71,8 +82,13 @@ class SelectRootsTests(unittest.TestCase):
 
     def test_a_cloud_that_is_not_bootstrapped_is_dropped(self):
         self.assertEqual(select("all", ONLY_READY="1"), [])
-        self.assertEqual(select("all", ONLY_READY="1", AWS_ACCOUNT_ID="1"), ["aws/seed", "aws/dev", "aws/org"])
-        self.assertEqual(select("all", ONLY_READY="1", GCP_WORKLOAD_IDENTITY_PROVIDER="p"), ["gcp/seed", "gcp/dev", "gcp/org"])
+        self.assertEqual(
+            select("all", ONLY_READY="1", AWS_ACCOUNT_ID="1"), ["aws/seed", "aws/dev", "aws/org"]
+        )
+        self.assertEqual(
+            select("all", ONLY_READY="1", GCP_WORKLOAD_IDENTITY_PROVIDER="p"),
+            ["gcp/seed", "gcp/dev", "gcp/org"],
+        )
 
     def test_azure_needs_both_its_tenant_and_its_subscription(self):
         self.assertEqual(select("all", ONLY_READY="1", AZURE_TENANT_ID="t"), [])
@@ -81,17 +97,28 @@ class SelectRootsTests(unittest.TestCase):
         self.assertEqual(ready, [f"azure/{e['root']}" for e in registry() if e["cloud"] == "azure"])
 
     def test_roots_applied_by_hand_are_dropped_for_apply_only(self):
-        ready = dict(ONLY_READY="1", AZURE_TENANT_ID="t", AZURE_SUBSCRIPTION_ID="s", AWS_ACCOUNT_ID="1")
+        ready = {
+            "ONLY_READY": "1",
+            "AZURE_TENANT_ID": "t",
+            "AZURE_SUBSCRIPTION_ID": "s",
+            "AWS_ACCOUNT_ID": "1",
+        }
         self.assertIn("azure/seed", select("all", **ready))
         self.assertNotIn("azure/seed", select("all", FOR_APPLY="1", **ready))
-        self.assertIn("azure/org", select("all", FOR_APPLY="1", **ready))  # org roots are applied by the workflow
+        self.assertIn(
+            "azure/org", select("all", FOR_APPLY="1", **ready)
+        )  # org roots are applied by the workflow
         self.assertIn("aws/dev", select("all", FOR_APPLY="1", **ready))
 
     def test_changed_without_a_base_means_everything(self):
-        self.assertEqual(select("changed", BEFORE="0" * 40), [f"{e['cloud']}/{e['root']}" for e in registry()])
+        self.assertEqual(
+            select("changed", BEFORE="0" * 40), [f"{e['cloud']}/{e['root']}" for e in registry()]
+        )
 
     def test_changed_compares_directories(self):
-        head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=True).stdout.strip()
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, check=True
+        ).stdout.strip()
         self.assertEqual(select("changed", BEFORE=head, GITHUB_SHA=head), [])
 
     def test_bad_mode_is_an_error(self):

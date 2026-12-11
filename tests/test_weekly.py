@@ -1,8 +1,10 @@
 import json
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
+
+from helpers import NOW, make_spec
 
 from anomaly_alerts import routine
 from anomaly_alerts.config import Config, CostConfig, SlackConfig
@@ -10,7 +12,6 @@ from anomaly_alerts.cost import CostProviderPool
 from anomaly_alerts.cost.report import CostSettings
 from anomaly_alerts.models import CostData, CostSpec, DailyCost
 from anomaly_alerts.state import StateStore
-from helpers import NOW, make_spec
 
 
 class HistoryTests(unittest.TestCase):
@@ -24,7 +25,9 @@ class HistoryTests(unittest.TestCase):
         old = NOW - timedelta(days=9)
         state.record("fp", "warning", old, "cpu")
         state.record("fp", "warning", NOW - timedelta(days=2), "cpu")
-        state.record("fp", "warning", NOW - timedelta(days=2), "cpu")  # the same send twice counts once
+        state.record(
+            "fp", "warning", NOW - timedelta(days=2), "cpu"
+        )  # the same send twice counts once
         state.open_thread("fp", "ts1", {}, NOW - timedelta(days=2))
         state.close_thread("fp", None, NOW - timedelta(days=1))
         state.record("fp", "critical", NOW, "cpu")
@@ -32,12 +35,17 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["name"], "cpu")
         self.assertEqual(len(history[0]["sent"]), 2)  # the 9-day-old one dropped
-        self.assertEqual(history[0]["incidents"], [(NOW - timedelta(days=2), NOW - timedelta(days=1))])
+        self.assertEqual(
+            history[0]["incidents"], [(NOW - timedelta(days=2), NOW - timedelta(days=1))]
+        )
 
 
 class FakeCost:
     def fetch(self, spec, start, end):
-        rows = [DailyCost(start + timedelta(days=i), "Run", 1.0 if i < 7 else 2.0) for i in range((end - start).days)]
+        rows = [
+            DailyCost(start + timedelta(days=i), "Run", 1.0 if i < 7 else 2.0)
+            for i in range((end - start).days)
+        ]
         return CostData("gcp", "acct", "USD", rows)
 
 
@@ -51,10 +59,15 @@ class WeeklyReportTests(unittest.TestCase):
             state.record("b", "critical", NOW - timedelta(days=1), "site-up")
             state.open_thread("b", "t", {}, NOW - timedelta(days=1))
             state.save(NOW)
-            cost = CostConfig(CostSettings(lag_days=1), [CostSpec("gcp-billing", "gcp", {"billing_table": "a.b.c"})])
+            cost = CostConfig(
+                CostSettings(lag_days=1),
+                [CostSpec("gcp-billing", "gcp", {"billing_table": "a.b.c"})],
+            )
             cfg = Config(SlackConfig("X", 3600, 10), path, None, [make_spec()], cost=cost)
             posted = []
-            result = routine.run("weekly", cfg, CostProviderPool({"gcp": FakeCost()}), posted.append, NOW)
+            result = routine.run(
+                "weekly", cfg, CostProviderPool({"gcp": FakeCost()}), posted.append, NOW
+            )
         text = json.dumps(posted[0], ensure_ascii=False)
         self.assertEqual(result.anomalies, 4)
         self.assertIn("Weekly summary: OK", text)

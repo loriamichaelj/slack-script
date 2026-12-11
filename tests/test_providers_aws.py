@@ -1,8 +1,9 @@
 import unittest
 from datetime import UTC, datetime
 
-from anomaly_alerts.providers.aws import AwsProvider
 from helpers import NOW, make_spec
+
+from anomaly_alerts.providers.aws import AwsProvider
 
 
 class FakePaginator:
@@ -59,7 +60,9 @@ class AwsProviderTests(unittest.TestCase):
         self.assertEqual(stat["Stat"], "Sum")
         self.assertEqual(stat["Period"], 300)
         self.assertEqual(stat["Metric"]["Namespace"], "AWS/ApplicationELB")
-        self.assertEqual(stat["Metric"]["Dimensions"], [{"Name": "LoadBalancer", "Value": "app/prod-api/abc"}])
+        self.assertEqual(
+            stat["Metric"]["Dimensions"], [{"Name": "LoadBalancer", "Value": "app/prod-api/abc"}]
+        )
         self.assertEqual([p.value for p in series.points], [1.0, 2.0, 3.0])
         self.assertEqual(series.provider, "aws")
         self.assertEqual(series.scope, "us-east-1")
@@ -69,9 +72,14 @@ class AwsProviderTests(unittest.TestCase):
     def test_default_stat_is_average(self):
         fake = FakeCloudWatch([{"MetricDataResults": []}])
         provider = AwsProvider(client_factory=lambda region: fake)
-        spec = make_spec(provider="aws", selector={"region": "eu-west-1", "namespace": "AWS/EC2", "metric": "CPUUtilization"})
+        spec = make_spec(
+            provider="aws",
+            selector={"region": "eu-west-1", "namespace": "AWS/EC2", "metric": "CPUUtilization"},
+        )
         series = provider.fetch(spec, NOW, NOW)
-        self.assertEqual(fake.paginator.kwargs["MetricDataQueries"][0]["MetricStat"]["Stat"], "Average")
+        self.assertEqual(
+            fake.paginator.kwargs["MetricDataQueries"][0]["MetricStat"]["Stat"], "Average"
+        )
         self.assertEqual(series.points, [])
         self.assertEqual(series.resource, "AWS/EC2")  # no dimensions to name it by
 

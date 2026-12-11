@@ -9,13 +9,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+from helpers import make_series, make_spec
+
 from anomaly_alerts import cli, config, routine
 from anomaly_alerts.config import Config, SharedMessage, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.slack import blocks, shared
 from anomaly_alerts.slack.bot import EVENT_TYPE, Found, SlackBot
 from anomaly_alerts.slack.client import SlackError
-from helpers import make_series, make_spec
 
 # 12:00 ET on 2026-11-19 is 17:00 UTC.
 NOON = datetime(2026, 11, 19, 17, 0, tzinfo=UTC)
@@ -50,7 +51,11 @@ class FakeBot:
         self.calls.append("post")
         self.next_ts += 1
         ts = f"{self.next_ts:.6f}"
-        self.messages[ts] = {"blocks": message["blocks"], "metadata": metadata, "text": message["text"]}
+        self.messages[ts] = {
+            "blocks": message["blocks"],
+            "metadata": metadata,
+            "text": message["text"],
+        }
         return ts
 
     def update(self, ts, message, metadata):
@@ -58,7 +63,11 @@ class FakeBot:
         if self.drop_next_update:
             self.drop_next_update = False
             return
-        self.messages[ts] = {"blocks": message["blocks"], "metadata": metadata, "text": message["text"]}
+        self.messages[ts] = {
+            "blocks": message["blocks"],
+            "metadata": metadata,
+            "text": message["text"],
+        }
 
     def delete(self, ts):
         self.calls.append("delete")
@@ -67,8 +76,15 @@ class FakeBot:
 
 def publish(bot, provider, rep, now=NOON, **kwargs):
     shared.publish(
-        bot, rep, kind="heartbeat", provider=provider, now=now, expected=CLOUDS, time_zone=ZONE,
-        sleep=lambda _: None, **kwargs,
+        bot,
+        rep,
+        kind="heartbeat",
+        provider=provider,
+        now=now,
+        expected=CLOUDS,
+        time_zone=ZONE,
+        sleep=lambda _: None,
+        **kwargs,
     )
 
 
@@ -82,16 +98,22 @@ class SlotTests(unittest.TestCase):
         winter = datetime(2026, 11, 19, 5, 0, tzinfo=UTC)
         summer = datetime(2026, 7, 19, 4, 0, tzinfo=UTC)
         self.assertEqual(shared.slot_key("heartbeat", winter, ZONE), "2026-11-19-00")
-        self.assertEqual(shared.slot_key("heartbeat", winter + timedelta(minutes=4), ZONE), "2026-11-19-00")
+        self.assertEqual(
+            shared.slot_key("heartbeat", winter + timedelta(minutes=4), ZONE), "2026-11-19-00"
+        )
         self.assertEqual(shared.slot_key("heartbeat", summer, ZONE), "2026-07-19-00")
         self.assertEqual(shared.slot_key("heartbeat", NOON, ZONE), "2026-11-19-12")
 
     def test_daily_reports_share_the_local_day(self):
         for kind in ("digest", "cost"):
-            self.assertEqual(shared.slot_key(kind, datetime(2026, 11, 19, 14, 0, tzinfo=UTC), ZONE), "2026-11-19")
+            self.assertEqual(
+                shared.slot_key(kind, datetime(2026, 11, 19, 14, 0, tzinfo=UTC), ZONE), "2026-11-19"
+            )
 
     def test_a_local_day_is_not_the_utc_day(self):
-        self.assertEqual(shared.slot_key("cost", datetime(2026, 11, 20, 2, 0, tzinfo=UTC), ZONE), "2026-11-19")
+        self.assertEqual(
+            shared.slot_key("cost", datetime(2026, 11, 20, 2, 0, tzinfo=UTC), ZONE), "2026-11-19"
+        )
 
 
 class ComposeTests(unittest.TestCase):
@@ -108,7 +130,12 @@ class ComposeTests(unittest.TestCase):
 
     def test_split_sections_ignores_head_and_foot(self):
         message, _ = shared.compose(
-            "heartbeat", "s", NOON, {"aws": shared.section_blocks("aws", report())}, {"aws": "ok"}, CLOUDS
+            "heartbeat",
+            "s",
+            NOON,
+            {"aws": shared.section_blocks("aws", report())},
+            {"aws": "ok"},
+            CLOUDS,
         )
         self.assertEqual(list(shared.split_sections(message["blocks"])), ["aws"])
 
@@ -117,7 +144,9 @@ class ComposeTests(unittest.TestCase):
             "aws": shared.section_blocks("aws", report()),
             "gcp": shared.section_blocks("gcp", report("critical", "ALERTING")),
         }
-        message, metadata = shared.compose("heartbeat", "s", NOON, sections, {"aws": "ok", "gcp": "critical"}, CLOUDS)
+        message, metadata = shared.compose(
+            "heartbeat", "s", NOON, sections, {"aws": "ok", "gcp": "critical"}, CLOUDS
+        )
         text = text_of(message)
         self.assertIn("*Heartbeat: CRITICAL*", text)
         self.assertIn("Waiting for Azure", text)
@@ -155,7 +184,9 @@ class PublishTests(unittest.TestCase):
         self.assertIn("ALERTING", text)
         self.assertNotIn("*AWS*: OK", text)
         self.assertIn("*GCP*: DEGRADED", text)
-        self.assertEqual(message["metadata"]["event_payload"]["levels"], {"aws": "critical", "gcp": "warning"})
+        self.assertEqual(
+            message["metadata"]["event_payload"]["levels"], {"aws": "critical", "gcp": "warning"}
+        )
 
     def test_a_different_slot_is_a_different_message(self):
         bot = FakeBot()
@@ -167,8 +198,12 @@ class PublishTests(unittest.TestCase):
         bot = FakeBot()
         for provider in ("aws", "gcp"):  # both found nothing and posted
             message, metadata = shared.compose(
-                "heartbeat", shared.slot_key("heartbeat", NOON, ZONE), NOON,
-                {provider: shared.section_blocks(provider, report())}, {provider: "ok"}, CLOUDS,
+                "heartbeat",
+                shared.slot_key("heartbeat", NOON, ZONE),
+                NOON,
+                {provider: shared.section_blocks(provider, report())},
+                {provider: "ok"},
+                CLOUDS,
             )
             bot.post(message, metadata)
         first = min(bot.messages)
@@ -223,14 +258,25 @@ class SlackBotTests(unittest.TestCase):
     def test_find_returns_only_this_slots_messages_oldest_first(self):
         def message(ts, kind="heartbeat", slot="s", event=EVENT_TYPE):
             return {
-                "ts": ts, "blocks": [{"block_id": "aws:0"}],
-                "metadata": {"event_type": event, "event_payload": {"kind": kind, "slot": slot, "levels": {"aws": "ok"}}},
+                "ts": ts,
+                "blocks": [{"block_id": "aws:0"}],
+                "metadata": {
+                    "event_type": event,
+                    "event_payload": {"kind": kind, "slot": slot, "levels": {"aws": "ok"}},
+                },
             }
 
-        reply = {"ok": True, "messages": [
-            message("3.0"), message("2.0"), message("2.5", slot="other"),
-            message("2.6", kind="cost"), message("2.7", event="other"), {"ts": "1.0", "text": "hello"},
-        ]}
+        reply = {
+            "ok": True,
+            "messages": [
+                message("3.0"),
+                message("2.0"),
+                message("2.5", slot="other"),
+                message("2.6", kind="cost"),
+                message("2.7", event="other"),
+                {"ts": "1.0", "text": "hello"},
+            ],
+        }
         found = self.bot([reply]).find("heartbeat", "s", 0)
         self.assertEqual([f.ts for f in found], ["2.0", "3.0"])
         self.assertEqual(found[0].levels, {"aws": "ok"})
@@ -249,7 +295,8 @@ class SlackBotTests(unittest.TestCase):
         self.assertEqual(bodies[1]["ts"], "9.0")
         self.assertEqual(bodies[0]["metadata"], {"event_type": "e"})
         self.assertEqual(
-            [r.full_url.rsplit("/", 1)[1] for r in self.requests], ["chat.postMessage", "chat.update", "chat.delete"]
+            [r.full_url.rsplit("/", 1)[1] for r in self.requests],
+            ["chat.postMessage", "chat.update", "chat.delete"],
         )
 
     def test_a_slack_error_names_only_slacks_code(self):
@@ -266,7 +313,13 @@ class SlackBotTests(unittest.TestCase):
         self.assertEqual(len(self.requests), 2)
 
     def test_a_client_error_is_not_retried_and_hides_the_token(self):
-        bot = self.bot([urllib.error.HTTPError("https://slack.com/api/x?token=xoxb-secret", 403, "x", {}, None)])
+        bot = self.bot(
+            [
+                urllib.error.HTTPError(
+                    "https://slack.com/api/x?token=xoxb-secret", 403, "x", {}, None
+                )
+            ]
+        )
         with self.assertRaises(SlackError) as ctx:
             bot.delete("1.0")
         self.assertEqual(len(self.requests), 1)
@@ -298,11 +351,15 @@ class SharedConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             cfg.slack.shared_message,
-            SharedMessage("azure", ("aws", "azure", "gcp"), "C0CC5RTC4R0", "TOKEN", "America/Chicago"),
+            SharedMessage(
+                "azure", ("aws", "azure", "gcp"), "C0CC5RTC4R0", "TOKEN", "America/Chicago"
+            ),
         )
 
     def test_defaults(self):
-        shared_message = self.load("  shared_message: {cloud: gcp, channel: C1}").slack.shared_message
+        shared_message = self.load(
+            "  shared_message: {cloud: gcp, channel: C1}"
+        ).slack.shared_message
         self.assertEqual(
             (shared_message.clouds, shared_message.bot_token_env, shared_message.time_zone),
             (("gcp",), "SLACK_BOT_TOKEN", "America/New_York"),
@@ -312,8 +369,13 @@ class SharedConfigTests(unittest.TestCase):
         self.rejects("  shared_message: {cloud: oracle, channel: C1}", "cloud must be one of")
         self.rejects("  shared_message: {cloud: aws}", "channel is required")
         self.rejects("  shared_message: {cloud: aws, channel: C1, clouds: [gcp]}", "including aws")
-        self.rejects("  shared_message: {cloud: aws, channel: C1, clouds: [aws, aws]}", "each cloud once")
-        self.rejects("  shared_message: {cloud: aws, channel: C1, time_zone: Mars/Base}", "not a known time zone")
+        self.rejects(
+            "  shared_message: {cloud: aws, channel: C1, clouds: [aws, aws]}", "each cloud once"
+        )
+        self.rejects(
+            "  shared_message: {cloud: aws, channel: C1, time_zone: Mars/Base}",
+            "not a known time zone",
+        )
         self.rejects("  shared_message: {cloud: aws, channel: C1, extra: 1}", "unknown key")
         self.rejects("  shared_message: [aws]", "must be a mapping")
 
@@ -324,7 +386,9 @@ QUIET_72 = [10 + (i % 5) for i in range(72)]
 class RoutineDeliveryTests(unittest.TestCase):
     def run_heartbeat(self, publish, post):
         cfg = Config(SlackConfig("X"), Path("unused.json"), None, [make_spec()])
-        pool = ProviderPool({"aws": mock.Mock(fetch=lambda spec, start, end: make_series(QUIET_72))})
+        pool = ProviderPool(
+            {"aws": mock.Mock(fetch=lambda spec, start, end: make_series(QUIET_72))}
+        )
         return routine.run_heartbeat(cfg, pool, post, NOON, publish=publish)
 
     def test_a_published_report_is_not_also_posted_on_its_own(self):
@@ -366,10 +430,14 @@ metrics:
 
     def run_cli(self, env, *argv):
         out = io.StringIO()
-        pool = ProviderPool({"aws": mock.Mock(fetch=lambda spec, start, end: make_series(QUIET_72))})
-        with mock.patch.object(cli, "ProviderPool", return_value=pool), \
-                mock.patch.dict(os.environ, env, clear=True), \
-                contextlib.redirect_stdout(out):
+        pool = ProviderPool(
+            {"aws": mock.Mock(fetch=lambda spec, start, end: make_series(QUIET_72))}
+        )
+        with (
+            mock.patch.object(cli, "ProviderPool", return_value=pool),
+            mock.patch.dict(os.environ, env, clear=True),
+            contextlib.redirect_stdout(out),
+        ):
             code = cli.main(list(argv))
         return code, out.getvalue()
 
@@ -382,18 +450,29 @@ metrics:
 
     def test_without_the_bot_token_the_report_goes_to_the_webhook(self):
         with mock.patch.object(cli.client, "post") as webhook:
-            code, _ = self.run_cli({"SLACK_WEBHOOK_URL": "https://hooks.example/x"}, "routine", "--config", str(self.path))
+            code, _ = self.run_cli(
+                {"SLACK_WEBHOOK_URL": "https://hooks.example/x"},
+                "routine",
+                "--config",
+                str(self.path),
+            )
         self.assertEqual(code, 0)
         self.assertIn("Heartbeat OK", webhook.call_args.args[1]["text"])
 
     def test_with_the_bot_token_the_shared_message_is_used(self):
         env = {"SLACK_WEBHOOK_URL": "https://hooks.example/x", "SLACK_BOT_TOKEN": "xoxb-token"}
-        with mock.patch.object(cli.shared, "publish") as publish, mock.patch.object(cli.client, "post") as webhook:
+        with (
+            mock.patch.object(cli.shared, "publish") as publish,
+            mock.patch.object(cli.client, "post") as webhook,
+        ):
             code, _ = self.run_cli(env, "routine", "--config", str(self.path))
         self.assertEqual(code, 0)
         webhook.assert_not_called()
         kwargs = publish.call_args.kwargs
-        self.assertEqual((kwargs["kind"], kwargs["provider"], kwargs["expected"]), ("heartbeat", "aws", ("aws", "azure", "gcp")))
+        self.assertEqual(
+            (kwargs["kind"], kwargs["provider"], kwargs["expected"]),
+            ("heartbeat", "aws", ("aws", "azure", "gcp")),
+        )
 
 
 class LocalHoursTests(unittest.TestCase):
@@ -407,24 +486,32 @@ class LocalHoursTests(unittest.TestCase):
 
     def run_at(self, now, *extra, path=None):
         out = io.StringIO()
-        fake = mock.Mock(fetch=mock.Mock(side_effect=lambda spec, start, end: make_series(QUIET_72)))
+        fake = mock.Mock(
+            fetch=mock.Mock(side_effect=lambda spec, start, end: make_series(QUIET_72))
+        )
         pool = ProviderPool({"aws": fake})
-        with mock.patch.object(cli, "ProviderPool", return_value=pool), \
-                mock.patch.object(cli, "_now", return_value=now), \
-                mock.patch.dict(os.environ, {}, clear=True), \
-                contextlib.redirect_stdout(out):
+        with (
+            mock.patch.object(cli, "ProviderPool", return_value=pool),
+            mock.patch.object(cli, "_now", return_value=now),
+            mock.patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stdout(out),
+        ):
             code = cli.main(["routine", "--config", str(path or self.path), "--dry-run", *extra])
         return code, out.getvalue(), fake.fetch.call_count
 
     def test_a_wanted_hour_runs(self):
         # 17:04 UTC is 12:04 in New York in November.
-        code, out, fetched = self.run_at(datetime(2026, 11, 19, 17, 4, tzinfo=UTC), "--local-hours", "0,6,12,18")
+        code, out, fetched = self.run_at(
+            datetime(2026, 11, 19, 17, 4, tzinfo=UTC), "--local-hours", "0,6,12,18"
+        )
         self.assertEqual((code, fetched), (0, 1))
         self.assertIn("Heartbeat OK", out)
 
     def test_the_other_utc_hour_is_skipped_in_winter(self):
         # 16:04 UTC is 11:04 in New York in November.
-        code, out, fetched = self.run_at(datetime(2026, 11, 19, 16, 4, tzinfo=UTC), "--local-hours", "0,6,12,18")
+        code, out, fetched = self.run_at(
+            datetime(2026, 11, 19, 16, 4, tzinfo=UTC), "--local-hours", "0,6,12,18"
+        )
         self.assertEqual((code, out, fetched), (0, "", 0))
 
     def test_the_same_local_hour_runs_an_hour_earlier_in_summer(self):
@@ -438,16 +525,26 @@ class LocalHoursTests(unittest.TestCase):
 
     def test_it_needs_a_time_zone_from_the_shared_message(self):
         plain = self.path.parent / "plain.yaml"
-        plain.write_text(SharedCliTests.YAML.replace("  shared_message: {cloud: aws, clouds: [aws, azure, gcp], channel: C1}\n", ""))
+        plain.write_text(
+            SharedCliTests.YAML.replace(
+                "  shared_message: {cloud: aws, clouds: [aws, azure, gcp], channel: C1}\n", ""
+            )
+        )
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code, _, fetched = self.run_at(datetime(2026, 11, 19, 17, 4, tzinfo=UTC), "--local-hours", "12", path=plain)
+            code, _, fetched = self.run_at(
+                datetime(2026, 11, 19, 17, 4, tzinfo=UTC), "--local-hours", "12", path=plain
+            )
         self.assertEqual((code, fetched), (2, 0))
         self.assertIn("needs slack.shared_message", err.getvalue())
 
     def test_bad_hours_are_rejected_by_the_parser(self):
         for value in ("12,x", "24", "-1", ""):
-            with self.subTest(value=value), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            with (
+                self.subTest(value=value),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
                 cli.main(["routine", "--config", str(self.path), "--local-hours", value])
 
 

@@ -217,13 +217,16 @@ Destroys never run on their own: `tf destroy` is a manual workflow that needs a 
 
 ```bash
 .venv/bin/pip install -e ".[all,dev]"
+.venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests
 .venv/bin/pytest
 ```
+
+`ruff format src tests` fixes the formatting. The ruff version is pinned in `pyproject.toml`, so CI and your machine agree.
 
 The tests use fakes for every cloud and for Slack, so they need no credentials.
 
 - **Branches and pull requests:** branch from `dev` and open the pull request into `dev`.
-- **CI:** runs `pytest` on Python 3.11 and 3.12, Trivy and Checkov, and a read-only plan of every Terraform root.
+- **CI:** runs ruff and `pytest` on Python 3.11 and 3.12, Trivy and Checkov, and a read-only plan of every Terraform root.
 - **Releases:** to cut one, bump `version` in `pyproject.toml`, merge, and push a `vX.Y.Z` tag. `release publish` then attaches the wheel, sdist and checksums.
 
 See [`.github/CICD.md`](.github/CICD.md) for the workflows, identities and safety defaults.

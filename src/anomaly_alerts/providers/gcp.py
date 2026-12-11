@@ -53,7 +53,13 @@ def _points(item, period_seconds: int) -> list[Point]:
 
 # Cloud Monitoring keeps different resource types apart even when grouping, so one
 # group can come back as several series. These reducers combine them exactly.
-_MERGE = {"REDUCE_SUM": sum, "REDUCE_COUNT": sum, "REDUCE_COUNT_TRUE": sum, "REDUCE_MAX": max, "REDUCE_MIN": min}
+_MERGE = {
+    "REDUCE_SUM": sum,
+    "REDUCE_COUNT": sum,
+    "REDUCE_COUNT_TRUE": sum,
+    "REDUCE_MAX": max,
+    "REDUCE_MIN": min,
+}
 
 
 def _merge(point_lists: list[list[Point]], combine) -> list[Point]:
@@ -81,7 +87,7 @@ def _event(entry: dict) -> AuditEvent:
     actor = (payload.get("authenticationInfo") or {}).get("principalEmail") or "unknown"
     ts = entry.get("timestamp", "")
     try:
-        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        when = datetime.fromisoformat(ts)
     except ValueError:
         when = datetime.now(UTC)
     return AuditEvent(
@@ -97,7 +103,9 @@ class GcpProvider:
         self._client = client
         self._session = session
 
-    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+    def events(
+        self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int
+    ) -> list[AuditEvent]:
         """The entries a log-based metric counted between start and end, newest first."""
         sel = spec.selector
         metric_type = sel["metric_type"]
@@ -111,7 +119,11 @@ class GcpProvider:
         reply.raise_for_status()
         metric = reply.json()
         bucket = metric.get("bucketName")
-        parts = [f"({metric['filter']})", f'timestamp>="{_rfc3339(start)}"', f'timestamp<"{_rfc3339(end)}"']
+        parts = [
+            f"({metric['filter']})",
+            f'timestamp>="{_rfc3339(start)}"',
+            f'timestamp<"{_rfc3339(end)}"',
+        ]
         # Audit metrics are split by `source`, the project, folder or org in the entry's logName.
         if (sel.get("group_by") or []) == ["metric.labels.source"] and series.group:
             if not _SOURCE.match(series.group):
@@ -158,14 +170,18 @@ class GcpProvider:
         if group_by:
             # Nothing matched (say, no 5xx errors anywhere): report the metric as one
             # empty series rather than dropping it from the run and the digest.
-            grouped = self._grouped(spec, series_list, group_by, aggregation["cross_series_reducer"])
+            grouped = self._grouped(
+                spec, series_list, group_by, aggregation["cross_series_reducer"]
+            )
             return grouped or [self._whole(spec, [])]
         if len(series_list) > 1:
             raise RuntimeError(
                 f"{len(series_list)} time series matched; narrow `filter`, set `reducer` "
                 "(for example REDUCE_SUM) so exactly one series remains, or set `group_by`"
             )
-        return self._whole(spec, _points(series_list[0], spec.period_seconds) if series_list else [])
+        return self._whole(
+            spec, _points(series_list[0], spec.period_seconds) if series_list else []
+        )
 
     def _whole(self, spec: MetricSpec, points: list[Point]) -> Series:
         sel = spec.selector
@@ -180,7 +196,9 @@ class GcpProvider:
             console_url=f"https://console.cloud.google.com/monitoring/metrics-explorer?project={project}",
         )
 
-    def _grouped(self, spec: MetricSpec, series_list, group_by: list[str], reducer: str) -> list[Series]:
+    def _grouped(
+        self, spec: MetricSpec, series_list, group_by: list[str], reducer: str
+    ) -> list[Series]:
         groups: dict[tuple, list] = {}
         for item in series_list:
             key = tuple(_label(item, field) for field in group_by)
@@ -190,22 +208,29 @@ class GcpProvider:
         for key, items in groups.items():
             labels = dict(zip(group_by, key))
             if len(items) == 1 or reducer in _MERGE:
-                points = _merge([_points(i, spec.period_seconds) for i in items], _MERGE.get(reducer, sum))
+                points = _merge(
+                    [_points(i, spec.period_seconds) for i in items], _MERGE.get(reducer, sum)
+                )
                 result.append(self._series(spec, labels, points))
             else:
                 # Averages cannot be combined after the fact: keep each resource type apart.
                 for item in items:
-                    result.append(self._series(
-                        spec, {**labels, "resource.type": str(item.resource.type)},
-                        _points(item, spec.period_seconds),
-                    ))
+                    result.append(
+                        self._series(
+                            spec,
+                            {**labels, "resource.type": str(item.resource.type)},
+                            _points(item, spec.period_seconds),
+                        )
+                    )
         return result
 
     def _series(self, spec: MetricSpec, labels: dict[str, str], points: list[Point]) -> Series:
         sel = spec.selector
         group = ", ".join(v or "(none)" for v in labels.values())
         # Grouping by project makes each project its own scope, for dedup and the console link.
-        scope = next((v for f, v in labels.items() if f.endswith(".project_id") and v), sel["project"])
+        scope = next(
+            (v for f, v in labels.items() if f.endswith(".project_id") and v), sel["project"]
+        )
         return Series(
             provider="gcp",
             resource=group,

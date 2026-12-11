@@ -24,17 +24,23 @@ def parse(url: str) -> tuple[str, str, str]:
     parts = urlparse(url)
     container, _, blob = parts.path.lstrip("/").partition("/")
     if not is_blob_url(url) or not container or not blob:
-        raise ValueError(f"must look like https://<account>{_SUFFIX}/<container>/<blob>, got {url!r}")
+        raise ValueError(
+            f"must look like https://<account>{_SUFFIX}/<container>/<blob>, got {url!r}"
+        )
     return f"{parts.scheme}://{parts.netloc}", container, blob
 
 
 def client(url: str):
     """A BlobClient for the URL, signed in with the managed identity."""
-    from azure.identity import DefaultAzureCredential  # imported late so the Azure extra stays optional
+    from azure.identity import (
+        DefaultAzureCredential,  # imported late so the Azure extra stays optional
+    )
     from azure.storage.blob import BlobClient
 
     account_url, container, blob = parse(url)
-    return BlobClient(account_url, container_name=container, blob_name=blob, credential=DefaultAzureCredential())
+    return BlobClient(
+        account_url, container_name=container, blob_name=blob, credential=DefaultAzureCredential()
+    )
 
 
 def is_not_found(exc: Exception) -> bool:

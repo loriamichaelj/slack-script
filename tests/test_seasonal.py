@@ -4,10 +4,10 @@ from datetime import timedelta
 from pathlib import Path
 
 import yaml
+from helpers import NOW, make_spec
 
 from anomaly_alerts import config, pipeline
 from anomaly_alerts.models import Point
-from helpers import NOW, make_spec
 
 HOUR = 12  # 5-minute periods per hour
 
@@ -19,8 +19,10 @@ def weekly_series(today_value, busy_hour_value=100.0, quiet_value=10.0, weeks=4)
     start = NOW - timedelta(days=7 * weeks) - timedelta(hours=1)
     points, t = [], start
     while t + period <= NOW:
-        same_time = any(abs(t - (NOW - timedelta(days=7 * k) - period * 2)) <= timedelta(minutes=30)
-                        for k in range(1, weeks + 1))
+        same_time = any(
+            abs(t - (NOW - timedelta(days=7 * k) - period * 2)) <= timedelta(minutes=30)
+            for k in range(1, weeks + 1)
+        )
         value = busy_hour_value if same_time else quiet_value
         if t >= NOW - timedelta(minutes=15):
             value = today_value
@@ -30,7 +32,13 @@ def weekly_series(today_value, busy_hour_value=100.0, quiet_value=10.0, weeks=4)
 
 
 def spec(**overrides):
-    fields = dict(baseline="seasonal", seasons=4, lookback_seconds=29 * 86400, detector="mad", min_points=30)
+    fields = {
+        "baseline": "seasonal",
+        "seasons": 4,
+        "lookback_seconds": 29 * 86400,
+        "detector": "mad",
+        "min_points": 30,
+    }
     fields.update(overrides)
     return make_spec(**fields)
 
@@ -71,8 +79,16 @@ class SeasonalConfigTests(unittest.TestCase):
         self.assertEqual((m.baseline, m.seasons), ("seasonal", 2))
 
     def test_needs_enough_lookback_and_a_baseline_detector(self):
-        for bad in (dict(baseline="seasonal", lookback="7d"),
-                    dict(baseline="seasonal", lookback="29d", detector="threshold", threshold=1, direction="spike"),
-                    dict(baseline="weekly")):
+        for bad in (
+            {"baseline": "seasonal", "lookback": "7d"},
+            {
+                "baseline": "seasonal",
+                "lookback": "29d",
+                "detector": "threshold",
+                "threshold": 1,
+                "direction": "spike",
+            },
+            {"baseline": "weekly"},
+        ):
             with self.subTest(bad=bad), self.assertRaises(config.ConfigError):
                 self.load(**bad)

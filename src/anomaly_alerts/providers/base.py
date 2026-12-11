@@ -22,7 +22,9 @@ class Provider(Protocol):
 class EventSource(Protocol):
     """Optional: a provider whose audit metrics can name the log entries behind an alert."""
 
-    def events(self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int) -> list[AuditEvent]:
+    def events(
+        self, spec: MetricSpec, series: Series, start: datetime, end: datetime, limit: int
+    ) -> list[AuditEvent]:
         """Up to limit + 1 entries that the metric counted between start and end, newest
         first, so the caller can tell whether there were more than it shows."""
         ...

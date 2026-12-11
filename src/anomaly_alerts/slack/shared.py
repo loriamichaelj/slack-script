@@ -22,9 +22,18 @@ from .client import SlackError
 
 log = logging.getLogger(__name__)
 
-REPORT_NAMES = {"heartbeat": "Heartbeat", "digest": "Health digest", "cost": "Cost report", "hygiene": "Hygiene report",
-                "weekly": "Weekly summary"}
-_ICONS = {"ok": ":large_green_circle:", "warning": ":large_orange_circle:", "critical": ":red_circle:"}
+REPORT_NAMES = {
+    "heartbeat": "Heartbeat",
+    "digest": "Health digest",
+    "cost": "Cost report",
+    "hygiene": "Hygiene report",
+    "weekly": "Weekly summary",
+}
+_ICONS = {
+    "ok": ":large_green_circle:",
+    "warning": ":large_orange_circle:",
+    "critical": ":red_circle:",
+}
 _OVERALL = {"ok": "OK", "warning": "WARNING", "critical": "CRITICAL"}
 _RANK = {"ok": 0, "warning": 1, "critical": 2}
 _MAX_SECTION_BLOCKS = 14  # Slack allows 50 blocks in a message; three clouds, a head and a footer
@@ -47,12 +56,18 @@ def section_blocks(provider: str, report: Report) -> list[dict]:
     label = PROVIDER_LABELS.get(provider, provider)
     header = {
         "type": "section",
-        "text": {"type": "mrkdwn", "text": f"{_ICONS[report.level]} *{label}*: {report.label}{detail}"},
+        "text": {
+            "type": "mrkdwn",
+            "text": f"{_ICONS[report.level]} *{label}*: {report.label}{detail}",
+        },
     }
     body = list(report.body[: _MAX_SECTION_BLOCKS - 1])
     if len(report.body) > len(body):
         body.append(
-            {"type": "context", "elements": [{"type": "mrkdwn", "text": "_The rest does not fit in the message._"}]}
+            {
+                "type": "context",
+                "elements": [{"type": "mrkdwn", "text": "_The rest does not fit in the message._"}],
+            }
         )
     blocks = [header, *body]
     return [{**block, "block_id": f"{provider}:{i}"} for i, block in enumerate(blocks)]
@@ -77,9 +92,13 @@ def compose(
     expected: tuple[str, ...],
 ) -> tuple[dict, dict]:
     """The message and its metadata, from every cloud's section so far."""
-    order = [p for p in expected if p in sections] + sorted(p for p in sections if p not in expected)
+    order = [p for p in expected if p in sections] + sorted(
+        p for p in sections if p not in expected
+    )
     waiting = [p for p in expected if p not in sections]
-    overall = max((levels.get(p, "ok") for p in order), key=lambda lv: _RANK.get(lv, 0), default="ok")
+    overall = max(
+        (levels.get(p, "ok") for p in order), key=lambda lv: _RANK.get(lv, 0), default="ok"
+    )
     name = REPORT_NAMES[kind]
     head = f"*{name}: {_OVERALL.get(overall, 'OK')}*"
     foot = f"Updated {when(now)}"
@@ -88,16 +107,32 @@ def compose(
     blocks = [{"type": "section", "block_id": "head", "text": {"type": "mrkdwn", "text": head}}]
     for provider in order:
         blocks += sections[provider]
-    blocks.append({"type": "context", "block_id": "foot", "elements": [{"type": "mrkdwn", "text": foot}]})
-    text = f"{name} {_OVERALL.get(overall, 'OK')}: " + ", ".join(PROVIDER_LABELS.get(p, p) for p in order)
+    blocks.append(
+        {"type": "context", "block_id": "foot", "elements": [{"type": "mrkdwn", "text": foot}]}
+    )
+    text = f"{name} {_OVERALL.get(overall, 'OK')}: " + ", ".join(
+        PROVIDER_LABELS.get(p, p) for p in order
+    )
     metadata = {
         "event_type": EVENT_TYPE,
-        "event_payload": {"kind": kind, "slot": slot, "levels": {p: levels.get(p, "ok") for p in order}},
+        "event_payload": {
+            "kind": kind,
+            "slot": slot,
+            "levels": {p: levels.get(p, "ok") for p in order},
+        },
     }
     return {"text": text, "blocks": blocks}, metadata
 
 
-def preview(report: Report, *, kind: str, provider: str, now: datetime, expected: tuple[str, ...], time_zone: str) -> dict:
+def preview(
+    report: Report,
+    *,
+    kind: str,
+    provider: str,
+    now: datetime,
+    expected: tuple[str, ...],
+    time_zone: str,
+) -> dict:
     """The message as it would look with only this cloud's section, for a dry run."""
     message, _ = compose(
         kind,
@@ -146,9 +181,14 @@ def publish(
         checked = bot.find(kind, slot, since)
         if len(checked) == 1 and provider in split_sections(checked[0].blocks):
             return
-        log.warning("%s section is not in the shared %s message yet (attempt %d)", provider, kind, attempt + 1)
+        log.warning(
+            "%s section is not in the shared %s message yet (attempt %d)",
+            provider,
+            kind,
+            attempt + 1,
+        )
         sleep(1.0 + attempt)
     raise SlackError(f"could not keep the {provider} section in the shared {kind} message")
 
 
-__all__ = ["publish", "preview", "compose", "slot_key", "section_blocks", "split_sections", "Found"]
+__all__ = ["Found", "compose", "preview", "publish", "section_blocks", "slot_key", "split_sections"]

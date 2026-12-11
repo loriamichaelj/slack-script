@@ -2,10 +2,13 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 
-from anomaly_alerts.providers.azure import AzureProvider
 from helpers import NOW, make_spec
 
-RESOURCE = "/subscriptions/sub-123/resourceGroups/prod/providers/Microsoft.Compute/virtualMachines/web-1"
+from anomaly_alerts.providers.azure import AzureProvider
+
+RESOURCE = (
+    "/subscriptions/sub-123/resourceGroups/prod/providers/Microsoft.Compute/virtualMachines/web-1"
+)
 
 
 class FakeClient:
@@ -31,7 +34,9 @@ class AzureProviderTests(unittest.TestCase):
 
     def test_queries_with_granularity_and_aggregation(self):
         fake = FakeClient([item(0, average=10.0)])
-        AzureProvider(client=fake).fetch(self.spec(aggregation="total"), NOW - timedelta(hours=6), NOW)
+        AzureProvider(client=fake).fetch(
+            self.spec(aggregation="total"), NOW - timedelta(hours=6), NOW
+        )
         resource_id, kwargs = fake.call
         self.assertEqual(resource_id, RESOURCE)
         self.assertEqual(kwargs["metric_names"], ["Percentage CPU"])
@@ -63,7 +68,9 @@ class AzureProviderTests(unittest.TestCase):
         self.assertEqual(series.points[0].value, 99.0)
 
     def test_series_labels(self):
-        series = AzureProvider(client=FakeClient([item(0, average=1.0)])).fetch(self.spec(), NOW, NOW)
+        series = AzureProvider(client=FakeClient([item(0, average=1.0)])).fetch(
+            self.spec(), NOW, NOW
+        )
         self.assertEqual(series.provider, "azure")
         self.assertEqual(series.resource, "web-1")
         self.assertEqual(series.scope, "sub-123")

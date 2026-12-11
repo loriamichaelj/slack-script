@@ -2,10 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from helpers import NOW, make_series, make_spec
+
 from anomaly_alerts import actions
 from anomaly_alerts.config import ConfigError
 from anomaly_alerts.models import Anomaly, Detection
-from helpers import NOW, make_series, make_spec
 
 
 def anomaly(category="errors", direction="spike", provider="aws"):
@@ -38,12 +39,16 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(actions.steps_for(anomaly(direction="drop"), rules), ["second"])
 
     def test_no_match_falls_back_to_generic_steps(self):
-        rules = actions.load_rules(self.write("actions:\n  - {match: {category: cpu}, steps: [x]}\n"))
+        rules = actions.load_rules(
+            self.write("actions:\n  - {match: {category: cpu}, steps: [x]}\n")
+        )
         self.assertEqual(actions.steps_for(anomaly(), rules), actions.GENERIC_STEPS)
         self.assertEqual(actions.steps_for(anomaly(), []), actions.GENERIC_STEPS)
 
     def test_provider_can_be_matched(self):
-        rules = actions.load_rules(self.write("actions:\n  - {match: {provider: gcp}, steps: [gcp step]}\n"))
+        rules = actions.load_rules(
+            self.write("actions:\n  - {match: {provider: gcp}, steps: [gcp step]}\n")
+        )
         self.assertEqual(actions.steps_for(anomaly(provider="gcp"), rules), ["gcp step"])
         self.assertEqual(actions.steps_for(anomaly(provider="aws"), rules), actions.GENERIC_STEPS)
 

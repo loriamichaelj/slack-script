@@ -33,14 +33,24 @@ class AwsHygiene:
         for page in iam.get_paginator("list_roles").paginate():
             for role in page.get("Roles", []):
                 name = role["RoleName"]
-                if name in ignore or role.get("Path", "/").startswith(_SKIP_PATHS) or role["CreateDate"] > cutoff:
+                if (
+                    name in ignore
+                    or role.get("Path", "/").startswith(_SKIP_PATHS)
+                    or role["CreateDate"] > cutoff
+                ):
                     continue
-                last = (iam.get_role(RoleName=name)["Role"].get("RoleLastUsed") or {}).get("LastUsedDate")
+                last = (iam.get_role(RoleName=name)["Role"].get("RoleLastUsed") or {}).get(
+                    "LastUsedDate"
+                )
                 if last is None or last < cutoff:
                     when = f"last used {last:%Y-%m-%d}" if last else "never used"
-                    findings.append(Finding(
-                        "aws", "unused role", name,
-                        f"{when}, nothing in {unused_days} days: remove it if it is not needed",
-                        WARNING,
-                    ))
+                    findings.append(
+                        Finding(
+                            "aws",
+                            "unused role",
+                            name,
+                            f"{when}, nothing in {unused_days} days: remove it if it is not needed",
+                            WARNING,
+                        )
+                    )
         return findings

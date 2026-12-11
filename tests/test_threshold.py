@@ -4,16 +4,23 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+from helpers import NOW, make_series, make_spec
+
 from anomaly_alerts import config, pipeline, routine
 from anomaly_alerts.detectors.guards import evaluate
 from anomaly_alerts.models import Anomaly
 from anomaly_alerts.providers.azure import AzureProvider
 from anomaly_alerts.slack import blocks
-from helpers import NOW, make_series, make_spec
 
 
 def limit_spec(**overrides):
-    fields = dict(detector="threshold", threshold=0.0, direction="spike", min_points=0, sustained_points=1)
+    fields = {
+        "detector": "threshold",
+        "threshold": 0.0,
+        "direction": "spike",
+        "min_points": 0,
+        "sustained_points": 1,
+    }
     fields.update(overrides)
     return make_spec(**fields)
 
@@ -85,14 +92,22 @@ class ThresholdConfigTests(unittest.TestCase):
         self.assertEqual(spec.severity, "critical")
 
     def test_limit_may_be_zero_or_negative_and_lookback_may_be_short(self):
-        spec = self.load(THRESHOLD_CONFIG.replace("threshold: 0", "threshold: -1").replace(
-            "lookback: 24h", "lookback: 15m")).metrics[0]
+        spec = self.load(
+            THRESHOLD_CONFIG.replace("threshold: 0", "threshold: -1").replace(
+                "lookback: 24h", "lookback: 15m"
+            )
+        ).metrics[0]
         self.assertEqual(spec.threshold, -1.0)
 
     def test_threshold_rules(self):
         self.assertRejects(THRESHOLD_CONFIG.replace("    threshold: 0\n", ""), "needs threshold")
-        self.assertRejects(THRESHOLD_CONFIG.replace("direction: spike", "direction: both"), "needs direction")
-        self.assertRejects(THRESHOLD_CONFIG.replace("severity: critical", "severity: loud"), "severity must be one of")
+        self.assertRejects(
+            THRESHOLD_CONFIG.replace("direction: spike", "direction: both"), "needs direction"
+        )
+        self.assertRejects(
+            THRESHOLD_CONFIG.replace("severity: critical", "severity: loud"),
+            "severity must be one of",
+        )
 
 
 AZURE_LOGS = """
@@ -119,8 +134,10 @@ class AzureLogConfigTests(ThresholdConfigTests):
     def test_threshold_rules(self):
         self.assertRejects(AZURE_LOGS.replace("    query: ", "    q: "), "unknown key(s) ['q']")
         self.assertRejects(AZURE_LOGS + "    metric: x\n", "unknown key(s) ['metric']")
-        self.assertRejects(AZURE_LOGS.replace("query: AzureActivity", "query: ''\n    x_: AzureActivity"),
-                           "unknown key")
+        self.assertRejects(
+            AZURE_LOGS.replace("query: AzureActivity", "query: ''\n    x_: AzureActivity"),
+            "unknown key",
+        )
 
 
 class FakeLogs:
@@ -144,7 +161,9 @@ class FakeLogs:
 class AzureLogProviderTests(unittest.TestCase):
     def spec(self):
         selector = {"workspace_id": "ws-1", "query": "AzureActivity | where Level == 'Error'  "}
-        return make_spec(name="activity-errors", provider="azure", selector=selector, period_seconds=300)
+        return make_spec(
+            name="activity-errors", provider="azure", selector=selector, period_seconds=300
+        )
 
     def test_counts_rows_per_period(self):
         t = datetime(2026, 10, 28, 11, 0)
@@ -157,11 +176,15 @@ class AzureLogProviderTests(unittest.TestCase):
         self.assertEqual(timespan, (NOW - timedelta(hours=1), NOW))
         self.assertEqual([p.value for p in series.points], [1.0, 2.0])
         self.assertEqual(series.points[0].ts.tzinfo, UTC)
-        self.assertEqual((series.resource, series.metric, series.scope), ("activity-errors", "log query", "ws-1"))
+        self.assertEqual(
+            (series.resource, series.metric, series.scope), ("activity-errors", "log query", "ws-1")
+        )
 
     def test_a_resource_id_is_queried_as_a_resource(self):
         rid = "/subscriptions/sub-1/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/w"
-        spec = make_spec(name="x", provider="azure", selector={"workspace_id": rid, "query": "AzureActivity"})
+        spec = make_spec(
+            name="x", provider="azure", selector={"workspace_id": rid, "query": "AzureActivity"}
+        )
         fake = FakeLogs([[datetime(2026, 10, 28, 11, 0), 1]])
         series = AzureProvider(logs_client=fake).fetch(spec, NOW - timedelta(hours=1), NOW)
         self.assertEqual(fake.call[:2], ("resource", rid))
@@ -210,6 +233,7 @@ class ReadLessTests(unittest.TestCase):
         spec = limit_spec(within=2)
         values = [0, 0, 3, 0]
         from helpers import make_points
+
         points = make_points(values)
         anomaly = pipeline._detect(spec, make_series(values), points, points[0].ts, NOW)
         self.assertEqual(anomaly.window_start, points[2].ts)
@@ -228,10 +252,14 @@ class ReadLessTests(unittest.TestCase):
 
     def test_config_rules_for_every_and_within(self):
         loader = self
-        cfg = loader.load(THRESHOLD_CONFIG + "    every: 30m\n    within: 2\n    period: 30m\n    lookback: 3h\n")
+        cfg = loader.load(
+            THRESHOLD_CONFIG + "    every: 30m\n    within: 2\n    period: 30m\n    lookback: 3h\n"
+        )
         spec = cfg.metrics[0]
         self.assertEqual((spec.every_seconds, spec.within, cfg.run_every_seconds), (1800, 2, 300))
         with self.assertRaises(config.ConfigError):
             loader.load(THRESHOLD_CONFIG + "    every: 7m\n")  # not a whole number of 5m periods
         with self.assertRaises(config.ConfigError):
-            loader.load(THRESHOLD_CONFIG.replace("    detector: threshold\n", "") + "    within: 2\n")
+            loader.load(
+                THRESHOLD_CONFIG.replace("    detector: threshold\n", "") + "    within: 2\n"
+            )
