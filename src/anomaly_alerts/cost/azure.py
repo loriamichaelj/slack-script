@@ -7,6 +7,7 @@ only Azure package needed is the one the metrics adapter already uses.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
@@ -15,10 +16,17 @@ from datetime import date, timedelta
 
 from ..models import CostData, CostSpec, DailyCost
 
+log = logging.getLogger(__name__)
+
 API_VERSION = "2023-03-01"
 ENDPOINT = "https://management.azure.com"
-MAX_RETRIES = 3
+# Cost Management throttles in windows of up to a minute, often without saying how long, so
+# back off in steps of 15, 30, then 60 seconds. The total wait stays well inside the 5 minute
+# job timeout, so a throttled run still ends and reports the error.
+MAX_RETRIES = 5
 MAX_RETRY_WAIT = 60.0
+MAX_TOTAL_WAIT = 180.0
+FIRST_BACKOFF = 15.0
 # Cost Management names its throttling header after the quota it hit.
 _RETRY_HEADERS = (
     "x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after",
@@ -40,21 +48,23 @@ def _default_token() -> str:
     return DefaultAzureCredential().get_token(f"{ENDPOINT}/.default").token
 
 
-def _retry_wait(headers, attempt: int) -> float:
+def _retry_wait(headers, attempt: int) -> tuple[float, str]:
+    """How long to wait before the next try, and which header said so ("backoff" if none)."""
     for name in _RETRY_HEADERS:
         value = headers.get(name) if headers else None
         if value:
             try:
-                return min(float(value), MAX_RETRY_WAIT)
+                return min(float(value), MAX_RETRY_WAIT), name
             except ValueError:
                 pass
-    return min(2.0 ** (attempt + 1), MAX_RETRY_WAIT)
+    return min(FIRST_BACKOFF * 2.0**attempt, MAX_RETRY_WAIT), "backoff"
 
 
 def _http_post(
     token: str, url: str, body: dict, *, opener=urllib.request.urlopen, sleep=time.sleep
 ) -> dict:
     data = json.dumps(body).encode()
+    waited = 0.0
     for attempt in range(MAX_RETRIES + 1):
         request = urllib.request.Request(
             url,
@@ -67,10 +77,23 @@ def _http_post(
                 return json.loads(response.read())
         except urllib.error.HTTPError as exc:
             retryable = exc.code == 429 or exc.code >= 500
-            if not retryable or attempt == MAX_RETRIES:
+            wait, source = _retry_wait(exc.headers, attempt) if retryable else (0.0, "")
+            if not retryable or attempt == MAX_RETRIES or waited + wait > MAX_TOTAL_WAIT:
                 # The response body is left out: it can echo subscription IDs.
-                raise RuntimeError(f"Cost Management returned HTTP {exc.code}") from None
-            sleep(_retry_wait(exc.headers, attempt))
+                raise RuntimeError(
+                    f"Cost Management returned HTTP {exc.code}"
+                    + (f" after {attempt + 1} tries" if retryable else "")
+                ) from None
+            log.warning(
+                "Cost Management returned HTTP %d; try %d of %d in %.0fs (%s)",
+                exc.code,
+                attempt + 2,
+                MAX_RETRIES + 1,
+                wait,
+                source,
+            )
+            sleep(wait)
+            waited += wait
     raise AssertionError("unreachable")
 
 
