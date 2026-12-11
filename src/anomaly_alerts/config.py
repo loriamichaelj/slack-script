@@ -150,7 +150,7 @@ class HygieneConfig:
 
 
 _HYGIENE_CLOUDS = {
-    "gcp": ({"billing_table"}, {"job_project", "ignore_projects"}),
+    "gcp": ({"billing_table"}, {"job_project", "ignore_projects", "scope_project", "org_id"}),
     "aws": (set(), {"unused_days", "ignore_roles"}),
     "azure": ({"subscription_id"}, {"ignore_resource_groups"}),
 }
@@ -587,6 +587,8 @@ def _build_hygiene(raw) -> HygieneConfig:
             raise ConfigError(
                 f"{label}.{cloud}: unknown {sorted(bad)} or missing {sorted(missing)} key(s)"
             )
+        if ("scope_project" in settings) != ("org_id" in settings):
+            raise ConfigError(f"{label}.{cloud}: scope_project and org_id go together")
         table = settings.get("billing_table")
         if table is not None and not _BILLING_TABLE.match(str(table)):
             raise ConfigError(

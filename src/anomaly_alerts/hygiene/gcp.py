@@ -1,12 +1,16 @@
-"""GCP hygiene from the Cloud Billing export: spend that only credits cover, and projects
-whose only charges come from things that sit idle (keys, storage, DNS) with nothing running.
+"""GCP hygiene from the Cloud Billing export: spend that only credits cover, projects whose
+only charges come from things that sit idle (keys, storage, DNS) with nothing running, and,
+with `scope_project` and `org_id` set, org projects the metrics scope leaves out, so no alert
+sees them.
 
-One query over the last `days` days, run in job_project like the cost report.
+One query over the last `days` days, run in job_project like the cost report. The scope is read
+from the Cloud Monitoring API, which monitoring.viewer on the scoping project allows.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 
 from ..cost.gcp import MAX_BYTES_BILLED, TABLE_PATTERN
 from . import INFO, WARNING, Finding
@@ -28,6 +32,8 @@ IDLE_SERVICES = {
 _QUERY = """
 SELECT
   project.id AS project,
+  ANY_VALUE(project.number) AS number,
+  ANY_VALUE(project.ancestry_numbers) AS ancestry,
   service.description AS service,
   SUM(cost) AS gross,
   SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0)) AS net
@@ -54,14 +60,34 @@ def _job_config(days: int):
     )
 
 
+SCOPE_API = "https://monitoring.googleapis.com/v1/locations/global/metricsScopes/{project}"
+
+
+def _default_scope_reader(project: str) -> set[str]:
+    """The project numbers in a metrics scope, the scoping project's own included."""
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+
+    credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/monitoring.read"])
+    response = AuthorizedSession(credentials).get(SCOPE_API.format(project=project), timeout=30)
+    response.raise_for_status()
+    return {str(p["name"]).rsplit("/", 1)[-1] for p in response.json().get("monitoredProjects", [])}
+
+
 def _money(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
 class GcpHygiene:
-    def __init__(self, client_factory=_default_client, job_config=_job_config):
+    def __init__(
+        self,
+        client_factory=_default_client,
+        job_config=_job_config,
+        scope_reader: Callable[[str], set[str]] = _default_scope_reader,
+    ):
         self._factory = client_factory
         self._job_config = job_config
+        self._scope_reader = scope_reader
 
     def check(self, settings: dict, days: int, min_amount: float) -> list[Finding]:
         table = str(settings["billing_table"])
@@ -72,13 +98,16 @@ class GcpHygiene:
         rows = client.query(_QUERY.format(table=table), job_config=self._job_config(days)).result()
 
         by_project: dict[str, dict[str, tuple[float, float]]] = defaultdict(dict)
+        identity: dict[str, tuple[str, str]] = {}  # project -> (number, ancestry)
         for row in rows:
             by_project[row["project"]][row["service"] or "Other"] = (
                 float(row["gross"]),
                 float(row["net"]),
             )
+            if row.get("number"):
+                identity[row["project"]] = (str(row["number"]), str(row.get("ancestry") or ""))
 
-        findings = []
+        findings = self._unmonitored(settings, identity, ignore, days)
         for project in sorted(by_project):
             if project in ignore:
                 continue
@@ -114,3 +143,42 @@ class GcpHygiene:
                     )
                 )
         return findings
+
+    def _unmonitored(
+        self, settings: dict, identity: dict[str, tuple[str, str]], ignore: set[str], days: int
+    ) -> list[Finding]:
+        """Org projects billed in the period that the metrics scope does not cover. A failure
+        to read the scope is one finding, so the other checks still report."""
+        scope_project = settings.get("scope_project")
+        org_id = settings.get("org_id")
+        if not scope_project or not org_id:
+            return []
+        try:
+            scope = self._scope_reader(str(scope_project))
+        except Exception as exc:
+            return [
+                Finding(
+                    "gcp",
+                    "unmonitored project",
+                    str(scope_project),
+                    f"could not read the metrics scope ({type(exc).__name__}), so projects "
+                    "outside it were not checked",
+                    INFO,
+                )
+            ]
+        marker = f"/{org_id}/"
+        return [
+            Finding(
+                "gcp",
+                "unmonitored project",
+                project,
+                f"in the org and billed in the last {days} days, but not in the metrics scope of "
+                f"{scope_project}, so no alert sees it. Apply terraform/gcp/org to add it",
+                WARNING,
+            )
+            for project, (number, ancestry) in sorted(identity.items())
+            if marker in ancestry
+            and number not in scope
+            and project != scope_project
+            and project not in ignore
+        ]

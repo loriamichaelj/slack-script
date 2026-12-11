@@ -49,6 +49,7 @@ resource "google_storage_bucket_object" "config" {
   content_type = "text/yaml"
   content = templatefile("${path.module}/config.yaml.tftpl", {
     project_id       = var.project_id
+    org_id           = var.org_id
     billing_table    = var.billing_table
     mount_path       = local.mount_path
     slack_channel_id = var.slack_channel_id

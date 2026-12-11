@@ -73,6 +73,74 @@ class GcpHygieneTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+ORG = "/618554946741/943512507903/"
+
+
+def billed(project, number, ancestry=ORG):
+    return {**row(project, "Cloud Run", 0.0, 0.0), "number": number, "ancestry": ancestry}
+
+
+class UnmonitoredProjectTests(unittest.TestCase):
+    def check(self, rows, scope=None, error=None, **settings):
+        asked = []
+
+        def reader(project):
+            asked.append(project)
+            if error:
+                raise error
+            return scope or set()
+
+        checker = GcpHygiene(
+            client_factory=lambda p: FakeBigQuery(rows),
+            job_config=lambda days: None,
+            scope_reader=reader,
+        )
+        found = checker.check({"billing_table": "bill.ds.export", **settings}, 30, 0.05)
+        return [f for f in found if f.check == "unmonitored project"], asked
+
+    def test_org_projects_outside_the_scope_are_flagged(self):
+        found, asked = self.check(
+            [
+                billed("scoper", "1"),
+                billed("watched", "2"),
+                billed("new-project", "3"),
+                billed("outside-org", "4", ancestry="/999/"),
+                billed("skipped", "5"),
+            ],
+            scope={"1", "2"},
+            scope_project="scoper",
+            org_id="618554946741",
+            ignore_projects=["skipped"],
+        )
+        self.assertEqual(asked, ["scoper"])
+        self.assertEqual([(f.subject, f.severity) for f in found], [("new-project", WARNING)])
+        self.assertIn("not in the metrics scope of scoper", found[0].detail)
+
+    def test_off_without_scope_settings(self):
+        found, asked = self.check([billed("new-project", "3")])
+        self.assertEqual((found, asked), ([], []))
+
+    def test_a_scope_read_failure_is_one_finding_and_the_rest_still_run(self):
+        checker_rows = [billed("new-project", "3"), row("idle", "Cloud DNS", 0.30, 0.30)]
+        rows = FakeBigQuery(checker_rows)
+        checker = GcpHygiene(
+            client_factory=lambda p: rows,
+            job_config=lambda days: None,
+            scope_reader=lambda p: (_ for _ in ()).throw(PermissionError("denied")),
+        )
+        found = checker.check(
+            {"billing_table": "b.d.t", "scope_project": "scoper", "org_id": "618554946741"},
+            30,
+            0.05,
+        )
+        self.assertEqual(
+            [(f.check, f.severity) for f in found],
+            [("unmonitored project", INFO), ("idle project", WARNING)],
+        )
+        self.assertIn("PermissionError", found[0].detail)
+        self.assertNotIn("denied", found[0].detail)
+
+
 class FakeResponse(io.BytesIO):
     def __enter__(self):
         return self
@@ -213,12 +281,18 @@ class HygieneConfigTests(unittest.TestCase):
         )
         self.assertEqual(cfg.hygiene.clouds["gcp"]["ignore_projects"], ["dns"])
         self.assertEqual(cfg.hygiene.domains, ("example.com",))
+        cfg = self.load(
+            {"gcp": {"billing_table": "a.b.c", "scope_project": "p", "org_id": "618554946741"}}
+        )
+        self.assertEqual(cfg.hygiene.clouds["gcp"]["org_id"], "618554946741")
 
     def test_rejects(self):
         for bad in (
             {},
             {"gcp": {}},
             {"gcp": {"billing_table": "bad"}},
+            {"gcp": {"billing_table": "a.b.c", "scope_project": "p"}},
+            {"gcp": {"billing_table": "a.b.c", "org_id": "1"}},
             {"oracle": {}},
             {"domains": "x.com"},
         ):

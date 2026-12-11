@@ -172,7 +172,8 @@ cost:
 # Optional. The weekly hygiene report (`anomaly-alerts routine --kind hygiene`): read-only
 # findings about waste and risk. GCP reads the billing export like the cost report; AWS lists
 # IAM roles unused for `unused_days`; Azure lists empty resource groups and orphaned disks,
-# network interfaces and public IPs. Domains are checked for expiry through public RDAP.
+# network interfaces and public IPs. With scope_project and org_id, GCP also lists org projects
+# outside the metrics scope. Domains are checked for expiry through public RDAP.
 # hygiene:
 #   days: 30
 #   min_amount: 0.05
@@ -180,6 +181,10 @@ cost:
 #     billing_table: my-billing-project.billing.gcp_billing_export_v1_XXXXXX
 #     job_project: my-project
 #     ignore_projects: [dns-project]
+#     # Optional, together: flag org projects billed in the period that the metrics scope of
+#     # scope_project leaves out, so no alert sees them (terraform/gcp/org adds them).
+#     scope_project: slack-anomaly-dev
+#     org_id: "618554946741"
 #   aws:
 #     unused_days: 90
 #   azure:
