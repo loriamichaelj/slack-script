@@ -188,9 +188,33 @@ class HttpPostTests(unittest.TestCase):
         self.assertEqual(waits, [azure.MAX_RETRY_WAIT])
 
     def test_gives_up_after_the_retries(self):
+        throttled = http_error(503, {"Retry-After": "1"})
         with self.assertRaises(RuntimeError) as ctx:
-            self.post([http_error(503)] * (azure.MAX_RETRIES + 1))
-        self.assertIn("HTTP 503", str(ctx.exception))
+            self.post([throttled] * (azure.MAX_RETRIES + 1))
+        self.assertEqual(
+            str(ctx.exception),
+            f"Cost Management returned HTTP 503 after {azure.MAX_RETRIES + 1} tries",
+        )
+
+    def test_backs_off_15_30_60_without_a_header(self):
+        outcomes = [http_error(429)] * 3 + [{"ok": True}]
+        with self.assertLogs("anomaly_alerts.cost.azure", "WARNING") as logs:
+            result, requests, waits = self.post(outcomes)
+        self.assertEqual((result, len(requests), waits), ({"ok": True}, 4, [15.0, 30.0, 60.0]))
+        self.assertIn("try 2 of 6 in 15s (backoff)", logs.output[0])
+
+    def test_total_wait_stays_inside_the_job_timeout(self):
+        outcomes = [http_error(429)] * (azure.MAX_RETRIES + 1)
+        waits = []
+
+        def opener(request, timeout):
+            raise outcomes.pop(0)
+
+        with self.assertRaises(RuntimeError) as ctx:
+            azure._http_post("tok", "https://x", {}, opener=opener, sleep=waits.append)
+        # 15 + 30 + 60 + 60 = 165 s; one more 60 s wait would pass the 180 s budget.
+        self.assertEqual(waits, [15.0, 30.0, 60.0, 60.0])
+        self.assertIn("after 5 tries", str(ctx.exception))
 
     def test_client_error_fails_fast_without_the_body(self):
         with self.assertRaises(RuntimeError) as ctx:
