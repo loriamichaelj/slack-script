@@ -177,7 +177,7 @@ Each cloud has three Terraform roots. Apply them in this order:
 | Root | What it creates | How it is applied |
 | --- | --- | --- |
 | `terraform/<cloud>/seed` | State storage, keyless GitHub OIDC sign-in, the identities (`tf-planner`, `seed-admin`, `dev-deployer`, `anomaly-runtime`), and the secret stores (no values) | By hand the first time, then by `tf apply` with approval |
-| `terraform/<cloud>/org` | Platform-wide signals: the GCP org metrics scope, AWS CloudTrail with audit metric filters, the Azure Activity Log sent to Log Analytics | `tf apply` in `SEED`, with approval |
+| `terraform/<cloud>/org` | Platform-wide signals: the GCP org metrics scope, AWS CloudTrail with audit metric filters, the Azure Activity Log sent to Log Analytics, and monthly cost budgets on AWS and Azure that email even when the app is down | `tf apply` in `SEED`, with approval |
 | `terraform/<cloud>/dev` | The running app and its schedules, the app bucket or storage account for state, and the rendered config | `tf apply` in `DEV`, on merge to `dev` |
 
 To set up a cloud:

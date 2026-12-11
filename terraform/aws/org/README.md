@@ -18,3 +18,15 @@ terraform apply
 ```
 
 Apply SEED first, because the state lives in its bucket.
+
+## Budget
+
+`budget.tf` sets a monthly cost budget of $5 (`monthly_budget`) for the account, which covers every member account too. It emails when actual spend passes 80% and when the month is forecast to pass the limit, even if the alert job is down. Budgets without actions are free.
+
+The address is kept out of this public repo: it comes from the `AWS_BUDGET_EMAIL` GitHub secret, which the plan and apply workflows pass in as `TF_VAR_budget_email` (marked sensitive, so plans show it redacted). No budget is created until the secret is set:
+
+```bash
+gh secret set AWS_BUDGET_EMAIL   # paste the address, press Enter
+```
+
+Then run `tf apply` for `aws/org` and approve it in `SEED`.

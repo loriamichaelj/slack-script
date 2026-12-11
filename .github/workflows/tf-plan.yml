@@ -101,6 +101,9 @@ jobs:
       - name: Plan
         if: steps.login.outputs.ready == 'true'
         working-directory: terraform/${{ matrix.cloud }}/${{ matrix.root }}
+        env:
+          # Only terraform/aws/org declares it; other roots ignore it. Empty until the secret is set.
+          TF_VAR_budget_email: ${{ secrets.AWS_BUDGET_EMAIL }}
         run: |
           terraform plan -input=false -lock=false -no-color -out=tfplan
           {
