@@ -1,0 +1,156 @@
+name: tf drift
+
+# Weekly read-only plan of every Terraform root, to find what changed outside Terraform: a new
+# project in the org, a setting changed in a console, an apply that never ran. Each root signs
+# in as tf-planner, like tf plan. The report job lists the roots that drifted, posts them to
+# Slack when the SLACK_ROUTINE_WEBHOOK_URL secret is set, and fails the run, so GitHub's own
+# failed-run notice goes out even without Slack.
+on:
+  schedule:
+    - cron: "20 13 * * 1" # Mondays 13:20 UTC, before the 09:45 New York hygiene report
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tf-drift
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      roots: ${{ steps.roots.outputs.roots }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: roots
+        env:
+          ONLY_READY: "1"
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: echo "roots=$(.github/scripts/select-roots.sh all)" >> "$GITHUB_OUTPUT"
+
+  plan:
+    name: plan ${{ matrix.cloud }}/${{ matrix.root }}
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: CI
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-terraform
+
+      - name: Log in to ${{ matrix.cloud }}
+        id: login
+        uses: ./.github/actions/cloud-login
+        with:
+          cloud: ${{ matrix.cloud }}
+          identity: ${{ matrix.plan_identity }}
+          gcp_workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+          azure_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+          azure_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          azure_client_id_tf_planner: ${{ vars.AZURE_CLIENT_ID_TF_PLANNER }}
+          azure_client_id_seed_admin: ${{ vars.AZURE_CLIENT_ID_SEED_ADMIN }}
+          azure_client_id_dev_deployer: ${{ vars.AZURE_CLIENT_ID_DEV_DEPLOYER }}
+
+      - name: Init
+        working-directory: terraform/${{ matrix.cloud }}/${{ matrix.root }}
+        env:
+          BACKEND: ${{ toJSON(matrix.backend) }}
+        run: |
+          mapfile -t backend_args < <(jq -r 'to_entries[] | "-backend-config=\(.key)=\(.value)"' <<<"$BACKEND")
+          terraform init -input=false -reconfigure "${backend_args[@]}"
+
+      # -detailed-exitcode: 0 no changes, 1 error, 2 changes. Only an error fails this step;
+      # changes fail the next one, so the report can tell drift from a broken plan.
+      - name: Plan
+        id: plan
+        working-directory: terraform/${{ matrix.cloud }}/${{ matrix.root }}
+        run: |
+          set +e
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode -out=tfplan > plan.log 2>&1
+          code=$?
+          set -e
+          cat plan.log
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          summary=$(grep -m1 -E '^(Plan:|No changes\.|Changes to Outputs:)' plan.log || true)
+          echo "changes=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### tf drift: ${{ matrix.cloud }}/${{ matrix.root }}"
+            echo "$summary"
+            echo '```'
+            terraform show -no-color tfplan | tail -c 60000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 2 ]; then
+            echo "::warning title=Drift in ${{ matrix.cloud }}/${{ matrix.root }}::$summary"
+          fi
+
+      - name: Check for drift
+        if: steps.plan.outputs.changes == 'true'
+        run: |
+          echo "${{ matrix.cloud }}/${{ matrix.root }} differs from its Terraform. See the plan above."
+          exit 1
+
+  report:
+    needs: [select, plan]
+    if: always() && needs.select.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WEBHOOK: ${{ secrets.SLACK_ROUTINE_WEBHOOK_URL }}
+        run: |
+          jobs=$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | select(.name | startswith("plan "))')
+          drifted=$(jq -r 'select(any(.steps[]; .name == "Check for drift" and .conclusion == "failure")) | .name | sub("^plan "; "")' <<<"$jobs")
+          failed=$(jq -r 'select(.conclusion == "failure" and all(.steps[]; .name != "Check for drift" or .conclusion != "failure")) | .name | sub("^plan "; "")' <<<"$jobs")
+
+          if [ -z "$drifted" ] && [ -z "$failed" ]; then
+            echo "No drift: every root matches its Terraform." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          text=":warning: *Terraform drift check*"
+          if [ -n "$drifted" ]; then
+            text+=$'\n'"Changed outside Terraform: $(paste -sd, - <<<"$drifted" | sed 's/,/, /g')"
+          fi
+          if [ -n "$failed" ]; then
+            text+=$'\n'"Could not be planned: $(paste -sd, - <<<"$failed" | sed 's/,/, /g')"
+          fi
+          text+=$'\n'"<$RUN_URL|See the plans>. Fix the drift, or apply the root with tf apply to bring it back."
+          printf '%s\n' "$text" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$WEBHOOK" ]; then
+            jq -n --arg text "$text" '{text: $text}' \
+              | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK" > /dev/null \
+              || echo "::warning::Could not post to Slack"
+          else
+            echo "::notice::SLACK_ROUTINE_WEBHOOK_URL is not set, so the drift report went to the run summary only."
+          fi
+          exit 1

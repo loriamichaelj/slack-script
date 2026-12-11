@@ -11,6 +11,7 @@ GitHub Actions for this repo, the same on every cloud.
 | `tf-plan.yml` | tf plan | pull request touching `terraform/**` | read-only plan of every root, on every cloud |
 | `tf-apply.yml` | tf apply | push to `dev`, or by hand | applies the roots that changed |
 | `tf-destroy.yml` | tf destroy | by hand only | destroys one workload root |
+| `tf-drift.yml` | tf drift | Mondays 13:20 UTC, or by hand | read-only plan of every root as `tf-planner`; lists the roots that changed outside Terraform, posts them to Slack if the `SLACK_ROUTINE_WEBHOOK_URL` secret is set, and fails the run so GitHub notifies you |
 | `deploy-gcp-dev.yml` | deploy gcp dev | app change, or after `tf apply` | builds the image and updates the Cloud Run jobs |
 | `deploy-aws-dev.yml` | deploy aws dev | app change, or after `tf apply` | builds the Lambda image, pushes it to ECR and points the function at it |
 | `deploy-azure-dev.yml` | deploy azure dev | app change, or after `tf apply` | builds the image, pushes it to GitHub's registry and points the six Container Apps jobs at it |

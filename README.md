@@ -227,6 +227,7 @@ The tests use fakes for every cloud and for Slack, so they need no credentials.
 
 - **Branches and pull requests:** branch from `dev` and open the pull request into `dev`.
 - **CI:** runs ruff and `pytest` on Python 3.11 and 3.12, Trivy and Checkov, and a read-only plan of every Terraform root.
+- **Drift:** `tf drift` plans every root each Monday and reports any that changed outside Terraform, such as a new project in the GCP org. To get the report in Slack as well as from GitHub, add the routine webhook as the `SLACK_ROUTINE_WEBHOOK_URL` repository secret.
 - **Releases:** to cut one, bump `version` in `pyproject.toml`, merge, and push a `vX.Y.Z` tag. `release publish` then attaches the wheel, sdist and checksums.
 
 See [`.github/CICD.md`](.github/CICD.md) for the workflows, identities and safety defaults.
