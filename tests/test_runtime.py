@@ -31,7 +31,13 @@ class FakeAws:
     """Secrets Manager and Systems Manager clients, each holding a few values."""
 
     def __init__(self, secrets=None, parameters=None, fail=False):
-        self.secrets, self.parameters, self.fail, self.started, self.calls = secrets or {}, parameters or {}, fail, [], []
+        self.secrets, self.parameters, self.fail, self.started, self.calls = (
+            secrets or {},
+            parameters or {},
+            fail,
+            [],
+            [],
+        )
 
     def __call__(self, service):
         self.started.append(service)
@@ -71,11 +77,15 @@ class SecretSourceTests(unittest.TestCase):
         env = {"SLACK_WEBHOOK_URL_SECRET_ID": "slack-webhook"}
         aws = FakeAws(secrets={"slack-webhook": "from-secrets-manager"})
         runtime.load_secrets(env, aws)
-        self.assertEqual((env["SLACK_WEBHOOK_URL"], aws.started), ("from-secrets-manager", ["secretsmanager"]))
+        self.assertEqual(
+            (env["SLACK_WEBHOOK_URL"], aws.started), ("from-secrets-manager", ["secretsmanager"])
+        )
 
     def test_both_sources_can_be_mixed_and_each_client_starts_once(self):
         env = {
-            "A_SECRET_ID": "ssm:/p/a", "B_SECRET_ID": "ssm:/p/b", "C_SECRET_ID": "plain-secret",
+            "A_SECRET_ID": "ssm:/p/a",
+            "B_SECRET_ID": "ssm:/p/b",
+            "C_SECRET_ID": "plain-secret",
         }
         aws = FakeAws(secrets={"plain-secret": "c"}, parameters={"/p/a": "a", "/p/b": "b"})
         runtime.load_secrets(env, aws)
@@ -108,7 +118,10 @@ class InlineConfigTests(unittest.TestCase):
     def test_config_is_written_from_the_environment_variable(self):
         with tempfile.TemporaryDirectory() as folder:
             destination = str(Path(folder) / "config.yaml")
-            self.assertEqual(runtime.inline_config({"ANOMALY_CONFIG_B64": encoded("a: 1\n")}, destination), destination)
+            self.assertEqual(
+                runtime.inline_config({"ANOMALY_CONFIG_B64": encoded("a: 1\n")}, destination),
+                destination,
+            )
             self.assertEqual(Path(destination).read_text(), "a: 1\n")
 
     def test_missing_variable_is_a_clear_error(self):
@@ -124,28 +137,46 @@ class InlineConfigTests(unittest.TestCase):
     def test_resolve_config_treats_the_word_inline_as_that_variable(self):
         with tempfile.TemporaryDirectory() as folder:
             destination = str(Path(folder) / "c.yaml")
-            path = runtime.resolve_config("inline", destination=destination, environ={"ANOMALY_CONFIG_B64": encoded("b: 2\n")})
+            path = runtime.resolve_config(
+                "inline", destination=destination, environ={"ANOMALY_CONFIG_B64": encoded("b: 2\n")}
+            )
             self.assertEqual((path, Path(destination).read_text()), (destination, "b: 2\n"))
 
     def test_a_plain_path_is_used_as_it_is(self):
-        self.assertEqual(runtime.resolve_config("config/config.yaml", client_factory=mock.Mock()), "config/config.yaml")
+        self.assertEqual(
+            runtime.resolve_config("config/config.yaml", client_factory=mock.Mock()),
+            "config/config.yaml",
+        )
 
 
 class CliUsesRuntimeTests(unittest.TestCase):
     def run_cli(self, env, *args):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True), \
-                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
             code = cli.main(["--config", "inline", "--dry-run", *args])
         return code, out.getvalue(), err.getvalue()
 
     def test_an_inline_config_reaches_the_config_loader(self):
-        with mock.patch("anomaly_alerts.cli.pipeline.run") as run, \
-                mock.patch("anomaly_alerts.cli.ProviderPool"), \
-                mock.patch("anomaly_alerts.cli.StateStore"):
+        with (
+            mock.patch("anomaly_alerts.cli.pipeline.run") as run,
+            mock.patch("anomaly_alerts.cli.ProviderPool"),
+            mock.patch("anomaly_alerts.cli.StateStore"),
+        ):
             run.return_value = mock.Mock(
-                ok=True, fetched=1, anomalies=0, posted=0, in_cooldown=0, over_limit=0, resolved=0, silenced=0,
-                fetch_errors=0, post_errors=0,
+                ok=True,
+                fetched=1,
+                anomalies=0,
+                posted=0,
+                in_cooldown=0,
+                over_limit=0,
+                resolved=0,
+                silenced=0,
+                fetch_errors=0,
+                post_errors=0,
             )
             code, _, _ = self.run_cli({"ANOMALY_CONFIG_B64": encoded()})
         self.assertEqual(code, 0)
@@ -158,7 +189,9 @@ class CliUsesRuntimeTests(unittest.TestCase):
 
     def test_a_secret_that_cannot_be_read_is_a_config_error_naming_only_the_variable(self):
         env = {"ANOMALY_CONFIG_B64": encoded(), "SLACK_WEBHOOK_URL_SECRET_ID": "slack-webhook"}
-        with mock.patch("anomaly_alerts.runtime._boto3_client", side_effect=RuntimeError("no boto3")):
+        with mock.patch(
+            "anomaly_alerts.runtime._boto3_client", side_effect=RuntimeError("no boto3")
+        ):
             code, _, err = self.run_cli(env)
         self.assertEqual(code, 2)
         self.assertNotIn("hooks.slack.com", err)

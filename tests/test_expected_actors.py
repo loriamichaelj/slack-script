@@ -3,15 +3,18 @@ import unittest
 from pathlib import Path
 
 import yaml
+from helpers import NOW
+from test_audit_events import FakeAudit, audit_spec, event
 
 from anomaly_alerts import config, pipeline
 from anomaly_alerts.config import Config, ExpectedActor, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.state import StateStore
-from helpers import NOW
-from test_audit_events import FakeAudit, audit_spec, event
 
-CI = (ExpectedActor("seed-admin@*", "Terraform (SEED)"), ExpectedActor("assumed-role/dev-deployer/*", "Terraform (DEV)"))
+CI = (
+    ExpectedActor("seed-admin@*", "Terraform (SEED)"),
+    ExpectedActor("assumed-role/dev-deployer/*", "Terraform (DEV)"),
+)
 
 
 class ExpectedTests(unittest.TestCase):
@@ -24,8 +27,12 @@ class ExpectedTests(unittest.TestCase):
     def run_once(self, events, actors=CI):
         state = StateStore(self.state, 3600)
         state.load()
-        cfg = Config(SlackConfig("X", 3600, 10), self.state, None, [audit_spec()], expected_actors=actors)
-        pipeline.run(cfg, ProviderPool({"aws": FakeAudit(events)}), [], state, self.posted.append, NOW)
+        cfg = Config(
+            SlackConfig("X", 3600, 10), self.state, None, [audit_spec()], expected_actors=actors
+        )
+        pipeline.run(
+            cfg, ProviderPool({"aws": FakeAudit(events)}), [], state, self.posted.append, NOW
+        )
         return self.posted[0]
 
     def test_all_known_actors_label_the_alert_expected(self):
@@ -54,7 +61,13 @@ class ExpectedConfigTests(unittest.TestCase):
     def load(self, audit):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.yaml"
-            metric = {"name": "a", "provider": "aws", "region": "r", "namespace": "n", "metric": "m"}
+            metric = {
+                "name": "a",
+                "provider": "aws",
+                "region": "r",
+                "namespace": "n",
+                "metric": "m",
+            }
             path.write_text(yaml.safe_dump({"metrics": [metric], "audit": audit}))
             return config.load(path)
 
@@ -63,8 +76,10 @@ class ExpectedConfigTests(unittest.TestCase):
         self.assertEqual(cfg.expected_actors, (ExpectedActor("seed-admin@*", "Terraform"),))
 
     def test_rejects_bad_entries(self):
-        for bad in ({"expected_actors": [{"match": "*", "label": "all"}]},
-                    {"expected_actors": [{"match": "x"}]},
-                    {"other": []}):
+        for bad in (
+            {"expected_actors": [{"match": "*", "label": "all"}]},
+            {"expected_actors": [{"match": "x"}]},
+            {"other": []},
+        ):
             with self.subTest(bad=bad), self.assertRaises(config.ConfigError):
                 self.load(bad)

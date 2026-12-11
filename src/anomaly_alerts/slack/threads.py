@@ -35,7 +35,9 @@ def follow_up_text(
 ) -> dict:
     det, spec, series = anomaly.detection, anomaly.spec, anomaly.series
     unit = f" {blocks.esc(series.unit)}" if series.unit else ""
-    change = blocks.change_text(det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit)
+    change = blocks.change_text(
+        det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit
+    )
     arrow = "↑" if det.direction == SPIKE else "↓"
     lasted = blocks.duration((now - opened).total_seconds())
     if escalated:
@@ -63,7 +65,10 @@ def resolved_payload(posted: dict, opened: datetime, now: datetime) -> dict:
             {
                 "type": "context",
                 "elements": [
-                    {"type": "mrkdwn", "text": f":white_check_mark: Resolved {blocks.when(now)}, after {lasted}"}
+                    {
+                        "type": "mrkdwn",
+                        "text": f":white_check_mark: Resolved {blocks.when(now)}, after {lasted}",
+                    }
                 ],
             },
         )
@@ -79,7 +84,9 @@ def summary_line(anomaly: Anomaly) -> str:
     """One alert's line in a group: how bad, which metric, and how far it moved."""
     det, spec, series = anomaly.detection, anomaly.spec, anomaly.series
     unit = f" {blocks.esc(series.unit)}" if series.unit else ""
-    change = blocks.change_text(det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit)
+    change = blocks.change_text(
+        det.observed, det.center, det.direction, not needs_baseline(spec.detector), unit
+    )
     provider = blocks.PROVIDER_LABELS.get(series.provider, series.provider)
     icon = ":information_source:" if anomaly.expected else _ICONS.get(det.severity, ":red_circle:")
     by = f" · expected, by {blocks.esc(anomaly.expected)}" if anomaly.expected else ""
@@ -105,19 +112,28 @@ def group_payload(members: list[dict]) -> dict:
             lines.append(member.get("resolved_line") or member.get("line", ""))
     n = len(members)
     if open_count:
-        title = f"{_ICONS[worst]} {n} alerts at once" + (f" · {n - open_count} resolved" if open_count < n else "")
+        title = f"{_ICONS[worst]} {n} alerts at once" + (
+            f" · {n - open_count} resolved" if open_count < n else ""
+        )
         color = blocks.COLORS[worst]
     else:
         title = f":white_check_mark: RESOLVED · {n} alerts"
         color = blocks.COLORS["ok"]
     body = [
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)[:2900]}},
-        {"type": "context", "elements": [{"type": "mrkdwn", "text": "Each alert's details and updates are in the thread."}]},
+        {
+            "type": "context",
+            "elements": [
+                {"type": "mrkdwn", "text": "Each alert's details and updates are in the thread."}
+            ],
+        },
     ]
     text = f"{n} alerts at once" if open_count else f"Resolved: {n} alerts"
     return {
         "text": text,
-        "blocks": [{"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}],
+        "blocks": [
+            {"type": "header", "text": {"type": "plain_text", "text": title[:150], "emoji": True}}
+        ],
         "attachments": [{"color": color, "blocks": body}],
     }
 
@@ -146,30 +162,63 @@ class AlertThreads:
         self.bot.update(group, payload, _group_metadata())
 
     def follow_up(
-        self, fingerprint: str, ts: str, anomaly: Anomaly, payload: dict, opened: datetime, now: datetime,
-        escalated: bool, group: str | None = None, mention: str | None = None, quiet: bool = False,
+        self,
+        fingerprint: str,
+        ts: str,
+        anomaly: Anomaly,
+        payload: dict,
+        opened: datetime,
+        now: datetime,
+        escalated: bool,
+        group: str | None = None,
+        mention: str | None = None,
+        quiet: bool = False,
     ) -> None:
         """Update the alert to the latest numbers and say so in its thread; quiet (acknowledged)
         only updates it."""
         self.bot.update(ts, payload, _metadata(fingerprint))
         if not quiet:
-            self.bot.reply(group or ts, follow_up_text(anomaly, opened, now, escalated, mention), broadcast=escalated)
+            self.bot.reply(
+                group or ts,
+                follow_up_text(anomaly, opened, now, escalated, mention),
+                broadcast=escalated,
+            )
 
     def reactions(self, ts: str) -> dict[str, list[str]]:
         return self.bot.reactions(ts)
 
     def note(self, ts: str, text: str) -> None:
-        self.bot.reply(ts, {"text": text, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]})
+        self.bot.reply(
+            ts,
+            {
+                "text": text,
+                "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}],
+            },
+        )
 
     def resolve(
-        self, fingerprint: str, ts: str, posted: dict, opened: datetime, now: datetime, group: str | None = None,
+        self,
+        fingerprint: str,
+        ts: str,
+        posted: dict,
+        opened: datetime,
+        now: datetime,
+        group: str | None = None,
     ) -> None:
         self.bot.update(ts, resolved_payload(posted, opened, now), _metadata(fingerprint))
         lasted = blocks.duration((now - opened).total_seconds())
-        name = str(posted.get("blocks", [{}])[0].get("text", {}).get("text", "")).split(" · ", 1)[-1]
+        name = str(posted.get("blocks", [{}])[0].get("text", {}).get("text", "")).split(" · ", 1)[
+            -1
+        ]
         what = f"*{blocks.esc(name)}* resolved" if group else "*Resolved*"
         text = f":white_check_mark: {what} after {lasted}: back within its normal range."
-        self.bot.reply(group or ts, {"text": text, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]})
+        self.bot.reply(
+            group or ts,
+            {
+                "text": text,
+                "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}],
+            },
+        )
 
 
 def escalated(previous: str | None, current: str) -> bool:

@@ -31,13 +31,15 @@ def registry(domain: str, opener=urllib.request.urlopen, bootstrap: dict | None 
     raise ValueError(f"no RDAP server is listed for .{tld}")
 
 
-def expiry(domain: str, opener=urllib.request.urlopen, bootstrap: dict | None = None) -> datetime | None:
+def expiry(
+    domain: str, opener=urllib.request.urlopen, bootstrap: dict | None = None
+) -> datetime | None:
     if not _DOMAIN.match(domain):
         raise ValueError(f"not a domain name: {domain!r}")
     data = _get(registry(domain, opener, bootstrap) + "domain/" + domain, opener)
     for event in data.get("events") or []:
         if event.get("eventAction") == "expiration":
-            return datetime.fromisoformat(str(event["eventDate"]).replace("Z", "+00:00"))
+            return datetime.fromisoformat(str(event["eventDate"]))
     return None
 
 
@@ -47,13 +49,19 @@ def check(domains, warn_days: int, now: datetime, opener=urllib.request.urlopen)
     for domain in domains:
         expires = expiry(domain, opener, bootstrap)
         if expires is None:
-            findings.append(Finding("web", "domain expiry", domain, "the registry does not say when it expires"))
+            findings.append(
+                Finding("web", "domain expiry", domain, "the registry does not say when it expires")
+            )
             continue
         left = (expires.astimezone(UTC) - now).days
         if left <= warn_days:
-            findings.append(Finding(
-                "web", "domain expiry", domain,
-                f"registration expires in {left} days ({expires:%Y-%m-%d}); renew it or turn on auto-renew",
-                WARNING,
-            ))
+            findings.append(
+                Finding(
+                    "web",
+                    "domain expiry",
+                    domain,
+                    f"registration expires in {left} days ({expires:%Y-%m-%d}); renew it or turn on auto-renew",
+                    WARNING,
+                )
+            )
     return findings

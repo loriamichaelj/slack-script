@@ -22,7 +22,7 @@ _TIMEOUT_SECONDS = 5
 
 
 def _open(request, timeout):
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 (https only, checked below)
+    return urllib.request.urlopen(request, timeout=timeout)
 
 
 def ping(ok: bool, environ=None, opener=_open) -> bool:
@@ -38,7 +38,7 @@ def ping(ok: bool, environ=None, opener=_open) -> bool:
     target = url.rstrip("/") + ("" if ok else "/fail")
     try:
         opener(urllib.request.Request(target, method="GET"), _TIMEOUT_SECONDS).close()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         # Only the error type is logged: the message can carry the URL.
         log.warning("watchdog ping failed: %s", type(exc).__name__)
         return False

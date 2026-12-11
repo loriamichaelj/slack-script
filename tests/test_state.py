@@ -3,8 +3,9 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-from anomaly_alerts.state import StateStore
 from helpers import NOW
+
+from anomaly_alerts.state import StateStore
 
 
 class StateTests(unittest.TestCase):

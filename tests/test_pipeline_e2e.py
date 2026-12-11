@@ -3,13 +3,14 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
+from helpers import BASE, NOW, make_points, make_series, make_spec
+
 from anomaly_alerts import pipeline
 from anomaly_alerts.config import Config, SlackConfig
 from anomaly_alerts.models import Point
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.slack.client import SlackError
 from anomaly_alerts.state import StateStore
-from helpers import BASE, NOW, make_points, make_series, make_spec
 
 SPIKE_72 = (BASE + [12] * 12)[:69] + [60, 60, 60]  # 72 points = 6h at 5m
 
@@ -72,7 +73,9 @@ class PipelineTests(unittest.TestCase):
         provider = FakeProvider({"cpu": make_series(SPIKE_72)})
         self.run_once([make_spec()], provider)
         later = NOW + timedelta(minutes=5)
-        provider2 = FakeProvider({"cpu": make_series(SPIKE_72, points=make_points(SPIKE_72, end=later))})
+        provider2 = FakeProvider(
+            {"cpu": make_series(SPIKE_72, points=make_points(SPIKE_72, end=later))}
+        )
         result = self.run_once([make_spec()], provider2, now=later)
         self.assertEqual((result.anomalies, result.in_cooldown, result.posted), (1, 1, 0))
         self.assertEqual(len(self.posted), 1)
@@ -184,8 +187,19 @@ class FakeThreads:
         self.calls.append(("open", payload["text"]))
         return f"ts-{self.count}"
 
-    def follow_up(self, fingerprint, ts, anomaly, payload, opened, now, escalated, group=None, mention=None,
-                  quiet=False):
+    def follow_up(
+        self,
+        fingerprint,
+        ts,
+        anomaly,
+        payload,
+        opened,
+        now,
+        escalated,
+        group=None,
+        mention=None,
+        quiet=False,
+    ):
         self._maybe_fail()
         self.calls.append(("follow_up", ts, escalated, group))
         self.mentions.append(mention)
@@ -232,7 +246,13 @@ class ThreadTests(unittest.TestCase):
 
     def run_at(self, minutes, values, **kwargs):
         provider = FakeProvider({"cpu": make_series(values)})
-        return self.run_once([make_spec()], provider, now=NOW + timedelta(minutes=minutes), threads=self.threads, **kwargs)
+        return self.run_once(
+            [make_spec()],
+            provider,
+            now=NOW + timedelta(minutes=minutes),
+            threads=self.threads,
+            **kwargs,
+        )
 
     def test_first_alert_opens_a_thread_not_a_webhook_post(self):
         result = self.run_at(0, SPIKE_72)
@@ -267,8 +287,12 @@ class ThreadTests(unittest.TestCase):
     def test_a_metric_that_cannot_be_read_keeps_its_thread_open(self):
         self.run_at(0, SPIKE_72)
         for minutes in (5, 10, 15):
-            self.run_once([make_spec()], FakeProvider({"cpu": RuntimeError("down")}),
-                          now=NOW + timedelta(minutes=minutes), threads=self.threads)
+            self.run_once(
+                [make_spec()],
+                FakeProvider({"cpu": RuntimeError("down")}),
+                now=NOW + timedelta(minutes=minutes),
+                threads=self.threads,
+            )
         self.assertNotIn("resolve", [c[0] for c in self.threads.calls])
 
     def test_if_the_bot_fails_the_webhook_still_alerts(self):
@@ -288,11 +312,19 @@ class GroupTests(unittest.TestCase):
     def setUp(self):
         PipelineTests.setUp(self)
         self.threads = FakeThreads()
-        self.specs = [make_spec(name="cpu"), make_spec(name="mem", selector={"region": "us-east-1", "namespace": "AWS/EC2", "metric": "Mem"})]
+        self.specs = [
+            make_spec(name="cpu"),
+            make_spec(
+                name="mem",
+                selector={"region": "us-east-1", "namespace": "AWS/EC2", "metric": "Mem"},
+            ),
+        ]
 
     def run_at(self, minutes, cpu, mem):
         provider = FakeProvider({"cpu": make_series(cpu), "mem": make_series(mem, metric="Mem")})
-        return self.run_once(self.specs, provider, now=NOW + timedelta(minutes=minutes), threads=self.threads)
+        return self.run_once(
+            self.specs, provider, now=NOW + timedelta(minutes=minutes), threads=self.threads
+        )
 
     def kinds(self):
         return [c[0] for c in self.threads.calls]
@@ -334,8 +366,16 @@ class GroupTests(unittest.TestCase):
 
     def test_if_bot_and_webhook_both_fail_it_is_an_error_not_a_crash(self):
         self.threads.fail = True
+
         def broken(payload):
             raise SlackError("webhook down")
-        result = self.run_once(self.specs, FakeProvider({"cpu": make_series(SPIKE_72), "mem": make_series(SPIKE_72, metric="Mem")}),
-                               threads=self.threads, post=broken)
+
+        result = self.run_once(
+            self.specs,
+            FakeProvider(
+                {"cpu": make_series(SPIKE_72), "mem": make_series(SPIKE_72, metric="Mem")}
+            ),
+            threads=self.threads,
+            post=broken,
+        )
         self.assertEqual((result.posted, result.post_errors), (0, 2))

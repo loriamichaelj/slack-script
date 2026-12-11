@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Callable
 
 from . import pipeline
 from .config import Config
@@ -117,16 +117,16 @@ def _row(outcome: pipeline.MetricOutcome) -> DigestRow:
     spec, series, values = outcome.spec, outcome.series, outcome.values
     if series is None:
         return DigestRow(spec.name, spec.provider, FAILED)
-    common = dict(
-        name=series_name(spec, series),
-        provider=spec.provider,
-        unit=series.unit,
-        points=len(values),
-        needed=spec.min_points + spec.sustained_points,
-        recent=tuple(values[-pipeline.RECENT_POINTS:]),
-        center_label=DETECTORS[spec.detector].CENTER_LABEL,
-        fixed_limit=not needs_baseline(spec.detector),
-    )
+    common = {
+        "name": series_name(spec, series),
+        "provider": spec.provider,
+        "unit": series.unit,
+        "points": len(values),
+        "needed": spec.min_points + spec.sustained_points,
+        "recent": tuple(values[-pipeline.RECENT_POINTS :]),
+        "center_label": DETECTORS[spec.detector].CENTER_LABEL,
+        "fixed_limit": not needs_baseline(spec.detector),
+    }
     if outcome.anomaly:
         det = outcome.anomaly.detection
         return DigestRow(status=det.severity, latest=det.observed, center=det.center, **common)
@@ -260,11 +260,14 @@ def run_hygiene(
         try:
             findings += domain_checks.check(settings.domains, settings.domain_warn_days, now)
             checked.append("domains")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.error("domain expiry check failed: %s: %s", type(exc).__name__, exc)
             failed.append("domains")
     result = RoutineResult(
-        checked=len(checked), total=len(checked) + len(failed), anomalies=len(findings), fetch_errors=len(failed)
+        checked=len(checked),
+        total=len(checked) + len(failed),
+        anomalies=len(findings),
+        fetch_errors=len(failed),
     )
     report = blocks.build_hygiene_report(findings, checked, failed, settings.days)
     _post(post, report, now, result, "hygiene report", publish)
@@ -304,18 +307,26 @@ def run_weekly(
             settings = replace(settings, lag_days=spec.lag_days)
         day = cost_report.report_day(now.date(), settings)
         try:
-            data = pool.get(spec.provider).fetch(spec, day - timedelta(days=13), day + timedelta(days=1))
+            data = pool.get(spec.provider).fetch(
+                spec, day - timedelta(days=13), day + timedelta(days=1)
+            )
         except Exception as exc:  # one bad account must not stop the others
             log.error("%s: cost fetch failed: %s: %s", spec.name, type(exc).__name__, exc)
             failed.append(spec.name)
             continue
         this_week = sum(r.amount for r in data.rows if day - timedelta(days=6) <= r.day <= day)
-        last_week = sum(r.amount for r in data.rows if day - timedelta(days=13) <= r.day <= day - timedelta(days=7))
+        last_week = sum(
+            r.amount
+            for r in data.rows
+            if day - timedelta(days=13) <= r.day <= day - timedelta(days=7)
+        )
         costs.append(WeekCost(spec.name, spec.provider, data.currency, this_week, last_week))
 
     result = RoutineResult(
-        checked=len(costs), total=len(costs) + len(failed),
-        anomalies=sum(len(h["sent"]) for h in history), fetch_errors=len(failed),
+        checked=len(costs),
+        total=len(costs) + len(failed),
+        anomalies=sum(len(h["sent"]) for h in history),
+        fetch_errors=len(failed),
     )
     report = blocks.build_weekly_report(history, costs, failed, now)
     _post(post, report, now, result, "weekly summary", publish)
@@ -323,7 +334,11 @@ def run_weekly(
 
 
 _RUNNERS = {
-    "heartbeat": run_heartbeat, "digest": run_digest, "cost": run_cost, "hygiene": run_hygiene, "weekly": run_weekly,
+    "heartbeat": run_heartbeat,
+    "digest": run_digest,
+    "cost": run_cost,
+    "hygiene": run_hygiene,
+    "weekly": run_weekly,
 }
 
 

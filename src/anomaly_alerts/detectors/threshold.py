@@ -16,5 +16,7 @@ SCORE_LABEL = "past limit"
 NEEDS_BASELINE = False
 
 
-def score(baseline: list[float], window: list[float], alpha: float = 0.3, limit: float = 0.0) -> Scored:
+def score(
+    baseline: list[float], window: list[float], alpha: float = 0.3, limit: float = 0.0
+) -> Scored:
     return Scored(limit, 0.0, [x - limit for x in window])

@@ -41,13 +41,9 @@ def _hours(value: str) -> frozenset[int]:
     try:
         hours = frozenset(int(part) for part in value.split(","))
     except ValueError:
-        raise argparse.ArgumentTypeError(
-            f"expected hours like 0,6,12,18, got {value!r}"
-        ) from None
+        raise argparse.ArgumentTypeError(f"expected hours like 0,6,12,18, got {value!r}") from None
     if not hours or any(h < 0 or h > 23 for h in hours):
-        raise argparse.ArgumentTypeError(
-            f"hours must be between 0 and 23, got {value!r}"
-        )
+        raise argparse.ArgumentTypeError(f"hours must be between 0 and 23, got {value!r}")
     return hours
 
 
@@ -86,9 +82,7 @@ def _parse(argv) -> argparse.Namespace:
         action="store_true",
         help="print payloads, do not post or save state",
     )
-    parser.add_argument(
-        "--only", choices=["aws", "azure", "gcp"], help="run one cloud only"
-    )
+    parser.add_argument("--only", choices=["aws", "azure", "gcp"], help="run one cloud only")
     parser.add_argument("--verbose", action="store_true", help="debug logging")
     return parser.parse_args(argv)
 
@@ -199,13 +193,9 @@ def main(argv=None) -> int:
                 return 0
         is_routine = args.command == "routine"
         if is_routine and args.kind == "cost" and cfg.cost is None:
-            raise config.ConfigError(
-                "the cost report needs a cost section in the config"
-            )
+            raise config.ConfigError("the cost report needs a cost section in the config")
         if is_routine and args.kind == "hygiene" and cfg.hygiene is None:
-            raise config.ConfigError(
-                "the hygiene report needs a hygiene section in the config"
-            )
+            raise config.ConfigError("the hygiene report needs a hygiene section in the config")
         env_name = _webhook_env(cfg, is_routine)
         webhook = os.environ.get(env_name, "")
         if not webhook and not args.dry_run:
@@ -229,12 +219,12 @@ def main(argv=None) -> int:
         pool = (
             CostProviderPool()
             if args.kind in ("cost", "weekly")
-            else HygienePool() if args.kind == "hygiene" else ProviderPool()
+            else HygienePool()
+            if args.kind == "hygiene"
+            else ProviderPool()
         )
         publish = _shared_publisher(cfg, args.kind, args.dry_run)
-        result = routine.run(
-            args.kind, cfg, pool, post, only=args.only, publish=publish
-        )
+        result = routine.run(args.kind, cfg, pool, post, only=args.only, publish=publish)
         log.info(
             "routine %s complete: %d of %d fetched, %d flagged, %d fetch errors, %d post errors",
             args.kind,

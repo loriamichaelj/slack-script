@@ -2,8 +2,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 
-from anomaly_alerts.providers.gcp import GcpProvider
 from helpers import NOW, make_spec
+
+from anomaly_alerts.providers.gcp import GcpProvider
 
 
 class FakeClient:
@@ -23,14 +24,21 @@ def point(minute, value):
 
 class GcpProviderTests(unittest.TestCase):
     def spec(self, **selector):
-        base = {"project": "my-proj", "metric_type": "compute.googleapis.com/instance/cpu/utilization"}
+        base = {
+            "project": "my-proj",
+            "metric_type": "compute.googleapis.com/instance/cpu/utilization",
+        }
         base.update(selector)
         return make_spec(provider="gcp", selector=base)
 
     def test_request_shape(self):
         fake = FakeClient([])
         GcpProvider(client=fake).fetch(
-            self.spec(filter='resource.labels.instance_id = "1"', aligner="ALIGN_RATE", reducer="REDUCE_SUM"),
+            self.spec(
+                filter='resource.labels.instance_id = "1"',
+                aligner="ALIGN_RATE",
+                reducer="REDUCE_SUM",
+            ),
             NOW - timedelta(hours=6),
             NOW,
         )
@@ -44,7 +52,9 @@ class GcpProviderTests(unittest.TestCase):
         self.assertEqual(request["aggregation"]["alignment_period"], {"seconds": 300})
         self.assertEqual(request["aggregation"]["per_series_aligner"], "ALIGN_RATE")
         self.assertEqual(request["aggregation"]["cross_series_reducer"], "REDUCE_SUM")
-        self.assertEqual(request["interval"], {"start_time": NOW - timedelta(hours=6), "end_time": NOW})
+        self.assertEqual(
+            request["interval"], {"start_time": NOW - timedelta(hours=6), "end_time": NOW}
+        )
 
     def test_defaults(self):
         fake = FakeClient([])
@@ -59,12 +69,16 @@ class GcpProviderTests(unittest.TestCase):
         fake = FakeClient([NS(points=[point(10, 3.0), point(5, 2.0)])])
         series = GcpProvider(client=fake).fetch(self.spec(), NOW, NOW)
         self.assertEqual([p.value for p in series.points], [2.0, 3.0])
-        self.assertEqual(series.points[0].ts, datetime(2026, 10, 28, 11, 0, tzinfo=UTC))  # 11:05 minus 5m
+        self.assertEqual(
+            series.points[0].ts, datetime(2026, 10, 28, 11, 0, tzinfo=UTC)
+        )  # 11:05 minus 5m
         self.assertEqual(series.points[1].ts, datetime(2026, 10, 28, 11, 5, tzinfo=UTC))
 
     def test_integer_values_are_read(self):
-        item = NS(interval=NS(end_time=datetime(2026, 10, 28, 11, 5, tzinfo=UTC)),
-                  value=NS(double_value=0.0, int64_value=42))
+        item = NS(
+            interval=NS(end_time=datetime(2026, 10, 28, 11, 5, tzinfo=UTC)),
+            value=NS(double_value=0.0, int64_value=42),
+        )
         series = GcpProvider(client=FakeClient([NS(points=[item])])).fetch(self.spec(), NOW, NOW)
         self.assertEqual(series.points[0].value, 42.0)
 

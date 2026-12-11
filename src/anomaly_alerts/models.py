@@ -117,7 +117,7 @@ class Anomaly:
     @property
     def fingerprint(self) -> str:
         s = self.series
-        return "|".join((s.provider, s.scope, s.resource, s.metric, self.direction))
+        return f"{s.provider}|{s.scope}|{s.resource}|{s.metric}|{self.direction}"
 
 
 @dataclass(frozen=True)

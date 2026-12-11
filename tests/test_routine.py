@@ -8,12 +8,13 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
+from helpers import BASE, NOW, make_series, make_spec
+
 from anomaly_alerts import cli, config, routine
 from anomaly_alerts.config import Config, SlackConfig
 from anomaly_alerts.providers import ProviderPool
 from anomaly_alerts.slack import blocks
 from anomaly_alerts.slack.client import SlackError
-from helpers import BASE, NOW, make_series, make_spec
 
 QUIET_72 = (BASE + [12] * 12)[:72]
 SPIKE_72 = (BASE + [12] * 12)[:69] + [60, 60, 60]
@@ -54,10 +55,14 @@ class HeartbeatTests(unittest.TestCase):
 
     def test_healthy_run_posts_ok(self):
         result = self.heartbeat({"cpu": make_series(QUIET_72)}, [make_spec()])
-        self.assertEqual((result.checked, result.total, result.anomalies, result.fetch_errors), (1, 1, 0, 0))
+        self.assertEqual(
+            (result.checked, result.total, result.anomalies, result.fetch_errors), (1, 1, 0, 0)
+        )
         self.assertTrue(result.ok)
         payload = self.posted[0]
-        self.assertIn("Heartbeat OK: 1/1 metrics checked, 0 anomalies, 0 fetch errors", payload["text"])
+        self.assertIn(
+            "Heartbeat OK: 1/1 metrics checked, 0 anomalies, 0 fetch errors", payload["text"]
+        )
         self.assertEqual(payload["attachments"][0]["color"], blocks.COLORS["ok"])
 
     def test_counts_current_anomalies(self):
@@ -121,7 +126,10 @@ class HeartbeatTests(unittest.TestCase):
 
     def test_flagged_order_and_icons(self):
         payload = blocks.build_heartbeat_payload(
-            NOW, checked=2, total=2, failed=[],
+            NOW,
+            checked=2,
+            total=2,
+            failed=[],
             flagged=[("disk", "gcp", "critical"), ("mem", "aws", "warning")],
         )
         text = all_text(payload)
@@ -129,7 +137,11 @@ class HeartbeatTests(unittest.TestCase):
         self.assertIn("*Anomalies now*\\n2", text)
 
     def test_breaks_counts_down_by_cloud(self):
-        specs = [make_spec(name="cpu"), make_spec(name="vm", provider="azure"), make_spec(name="db")]
+        specs = [
+            make_spec(name="cpu"),
+            make_spec(name="vm", provider="azure"),
+            make_spec(name="db"),
+        ]
         data = {"cpu": make_series(QUIET_72), "vm": make_series(QUIET_72), "db": RuntimeError("x")}
         self.heartbeat(data, specs)
         self.assertIn(r"*By cloud*\nAWS 1/2 \u00b7 Azure 1/1", all_text(self.posted[0]))  # as JSON
@@ -138,10 +150,14 @@ class HeartbeatTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name) / "alerts.json"
-        path.write_text(json.dumps({
-            "fresh": {"at": (NOW - timedelta(hours=2)).isoformat(), "severity": "warning"},
-            "old": {"at": (NOW - timedelta(hours=30)).isoformat(), "severity": "critical"},
-        }))
+        path.write_text(
+            json.dumps(
+                {
+                    "fresh": {"at": (NOW - timedelta(hours=2)).isoformat(), "severity": "warning"},
+                    "old": {"at": (NOW - timedelta(hours=30)).isoformat(), "severity": "critical"},
+                }
+            )
+        )
         saved = (NOW - timedelta(minutes=4)).timestamp()
         os.utime(path, (saved, saved))
 
@@ -156,8 +172,11 @@ class HeartbeatTests(unittest.TestCase):
         self.assertIn("Alert job: no run recorded yet", all_text(self.posted[0]))
 
     def test_alert_job_age_wording(self):
-        cases = {timedelta(seconds=30): "under a minute ago", timedelta(hours=5): "5 h ago",
-                 timedelta(days=3): "3 days ago"}
+        cases = {
+            timedelta(seconds=30): "under a minute ago",
+            timedelta(hours=5): "5 h ago",
+            timedelta(days=3): "3 days ago",
+        }
         for age, wording in cases.items():
             payload = blocks.build_heartbeat_payload(
                 NOW, checked=1, total=1, flagged=[], failed=[], alert_jobs={None: (NOW - age, 0)}
@@ -189,7 +208,9 @@ class DigestTests(unittest.TestCase):
 
     def test_healthy_metric_shows_latest_vs_baseline(self):
         result = self.digest({"cpu": make_series(QUIET_72, unit="Percent")}, [make_spec()])
-        self.assertEqual((result.checked, result.total, result.anomalies, result.fetch_errors), (1, 1, 0, 0))
+        self.assertEqual(
+            (result.checked, result.total, result.anomalies, result.fetch_errors), (1, 1, 0, 0)
+        )
         self.assertTrue(result.ok)
         payload = self.posted[0]
         self.assertEqual(payload["text"], "Health digest OK: 1 metric, 1 ok")
@@ -231,7 +252,9 @@ class DigestTests(unittest.TestCase):
     def test_short_history_is_learning_not_ok(self):
         self.digest({"cpu": make_series([12] * 10)}, [make_spec()])
         [line] = self.lines()
-        self.assertIn(":hourglass_flowing_sand: *cpu* (AWS): 12, 10 of 33 points before a baseline", line)
+        self.assertIn(
+            ":hourglass_flowing_sand: *cpu* (AWS): 12, 10 of 33 points before a baseline", line
+        )
         self.assertIn("1 learning", self.posted[0]["text"])
 
     def test_metric_with_no_points_says_no_data(self):
@@ -259,8 +282,15 @@ class DigestTests(unittest.TestCase):
 
     def test_large_digest_stays_within_slack_limits(self):
         rows = [
-            routine.DigestRow(f"metric-{i:03d}-" + "x" * 60, "aws", routine.OK, latest=1.0,
-                              center=1.0, center_label="median", recent=(1.0,) * 12)
+            routine.DigestRow(
+                f"metric-{i:03d}-" + "x" * 60,
+                "aws",
+                routine.OK,
+                latest=1.0,
+                center=1.0,
+                center_label="median",
+                recent=(1.0,) * 12,
+            )
             for i in range(130)
         ]
         payload = blocks.build_digest_payload(NOW, rows)
@@ -276,11 +306,21 @@ class DigestTests(unittest.TestCase):
 
     def test_quiet_limit_checks_fold_into_one_line(self):
         def limit(name, status=routine.OK, latest=0.0):
-            return routine.DigestRow(name, "aws", status, latest=latest, center=0.0, center_label="limit",
-                                     fixed_limit=True)
+            return routine.DigestRow(
+                name,
+                "aws",
+                status,
+                latest=latest,
+                center=0.0,
+                center_label="limit",
+                fixed_limit=True,
+            )
+
         rows = [
             limit("audit-fired", routine.CRITICAL, latest=2.0),
-            routine.DigestRow("cpu", "aws", routine.OK, latest=12.0, center=12.0, center_label="median"),
+            routine.DigestRow(
+                "cpu", "aws", routine.OK, latest=12.0, center=12.0, center_label="median"
+            ),
             *[limit(f"audit-{i}") for i in range(10)],
         ]
         text = all_text(blocks.build_digest_payload(NOW, rows))
@@ -292,8 +332,9 @@ class DigestTests(unittest.TestCase):
         self.assertIn("*12* metrics", text)  # the count still covers every metric
 
     def test_digest_names_and_units_are_escaped(self):
-        row = routine.DigestRow("a<b>&c", "aws", routine.OK, unit="<u>", latest=1.0,
-                                center=1.0, center_label="median")
+        row = routine.DigestRow(
+            "a<b>&c", "aws", routine.OK, unit="<u>", latest=1.0, center=1.0, center_label="median"
+        )
         text = all_text(blocks.build_digest_payload(NOW, [row]))
         self.assertIn("a&lt;b&gt;&amp;c", text)
         self.assertIn("&lt;u&gt;", text)
@@ -369,9 +410,11 @@ metrics:
     def run_cli(self, *argv):
         out = io.StringIO()
         pool = ProviderPool({"aws": FakeProvider({"cpu": make_series(QUIET_72)})})
-        with mock.patch.object(cli, "ProviderPool", return_value=pool), \
-                mock.patch.dict(os.environ, {}, clear=True), \
-                contextlib.redirect_stdout(out):
+        with (
+            mock.patch.object(cli, "ProviderPool", return_value=pool),
+            mock.patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stdout(out),
+        ):
             code = cli.main(list(argv))
         return code, out.getvalue()
 
@@ -381,7 +424,9 @@ metrics:
         self.assertIn("Heartbeat OK", json.loads(out)["text"])
 
     def test_routine_dry_run_prints_the_digest(self):
-        code, out = self.run_cli("routine", "--config", str(self.path), "--kind", "digest", "--dry-run")
+        code, out = self.run_cli(
+            "routine", "--config", str(self.path), "--kind", "digest", "--dry-run"
+        )
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(out)["text"].startswith("Health digest OK: 1 metric"))
 

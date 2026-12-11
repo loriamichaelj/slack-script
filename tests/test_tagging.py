@@ -31,7 +31,11 @@ def tag_sets(root: Path) -> list[dict]:
     for path in sorted(root.glob("*.tf")):
         for match in _TAG_SET.finditer(path.read_text()):
             # One entry per line, or per comma when the whole map is written on one line.
-            entries = (m.groups() for part in re.split(r"[,\n]", match.group("body")) if (m := _KEY.match(part)))
+            entries = (
+                m.groups()
+                for part in re.split(r"[,\n]", match.group("body"))
+                if (m := _KEY.match(part))
+            )
             found.append(dict(entries))
     return found
 
@@ -77,5 +81,7 @@ class TaggingTests(unittest.TestCase):
         for exempt in EXEMPT:
             with self.subTest(root=exempt):
                 self.assertIn(exempt, names, "an exempt root no longer exists")
-                complete = [s for s in tag_sets(TERRAFORM / exempt) if all(k in s for k in REQUIRED)]
+                complete = [
+                    s for s in tag_sets(TERRAFORM / exempt) if all(k in s for k in REQUIRED)
+                ]
                 self.assertFalse(complete, f"{exempt} is tagged now, so remove it from EXEMPT")

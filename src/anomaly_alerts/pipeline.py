@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Callable
 
 from . import actions
 from .config import Config
@@ -55,7 +55,9 @@ def floor_ts(dt: datetime, period_seconds: int) -> datetime:
     return datetime.fromtimestamp(epoch - epoch % period_seconds, UTC)
 
 
-def clean_points(points: list[Point], spec: MetricSpec, start: datetime, now: datetime) -> list[Point]:
+def clean_points(
+    points: list[Point], spec: MetricSpec, start: datetime, now: datetime
+) -> list[Point]:
     """Drop incomplete and out-of-range periods, de-duplicate, and optionally zero-fill gaps."""
     period = timedelta(seconds=spec.period_seconds)
     by_ts: dict[datetime, float] = {}
@@ -74,18 +76,23 @@ def clean_points(points: list[Point], spec: MetricSpec, start: datetime, now: da
 def _detect(
     spec: MetricSpec, series: Series, points: list[Point], start: datetime, now: datetime
 ) -> Anomaly | None:
-    expected = int((floor_ts(now, spec.period_seconds) - start) / timedelta(seconds=spec.period_seconds))
+    expected = int(
+        (floor_ts(now, spec.period_seconds) - start) / timedelta(seconds=spec.period_seconds)
+    )
     if spec.fill_missing == "drop" and expected and len(points) < expected / 2:
         log.warning(
             "%s: data gap, only %d of about %d expected points (set fill_missing: zero "
-            "if a missing period means zero)", series_name(spec, series), len(points), expected
+            "if a missing period means zero)",
+            series_name(spec, series),
+            len(points),
+            expected,
         )
     seasonal = seasonal_baseline(points, spec) if spec.baseline == "seasonal" else None
     detection = evaluate([p.value for p in points], spec, seasonal)
     if detection is None:
         return None
     end = len(points) - detection.ago
-    window = points[end - spec.sustained_points:end]
+    window = points[end - spec.sustained_points : end]
     return Anomaly(
         spec=spec,
         series=series,
@@ -135,7 +142,12 @@ def due(spec: MetricSpec, now: datetime, run_every_seconds: int) -> bool:
 
 
 def scan(
-    config: Config, pool: ProviderPool, now: datetime, only: str | None = None, *, due_only: bool = False
+    config: Config,
+    pool: ProviderPool,
+    now: datetime,
+    only: str | None = None,
+    *,
+    due_only: bool = False,
 ) -> list[MetricOutcome]:
     """Fetch and test every configured metric. Shared by anomaly runs and routine reports;
     alert runs pass due_only to skip the metrics that are read less often."""
@@ -192,7 +204,7 @@ def run(
             continue
         result.fetched += 1
         s = outcome.series
-        scanned.add("|".join((s.provider, s.scope, s.resource, s.metric)))
+        scanned.add(f"{s.provider}|{s.scope}|{s.resource}|{s.metric}")
         if outcome.anomaly:
             found.append(outcome.anomaly)
     result.anomalies = len(found)
@@ -203,8 +215,10 @@ def run(
     if threads is not None and not dry_run:
         _read_reactions(threads, state, now)
     held = [
-        a for a in found
-        if silenced_by(series_name(a.spec, a.series), config.silences, now) or state.muted(a.fingerprint, now)
+        a
+        for a in found
+        if silenced_by(series_name(a.spec, a.series), config.silences, now)
+        or state.muted(a.fingerprint, now)
     ]
     result.silenced = len(held)
     for anomaly in held:
@@ -229,12 +243,18 @@ def run(
             anomaly.expected = expected_by(anomaly, config.expected_actors)
 
     threaded = threads is not None and not dry_run
-    payloads = {a.fingerprint: blocks.build_payload(a, actions.steps_for(a, rules)) for a in to_send}
+    payloads = {
+        a.fingerprint: blocks.build_payload(a, actions.steps_for(a, rules)) for a in to_send
+    }
     mention = config.slack.critical_mention
     if mention:
         for a in to_send:
             # A new critical alert mentions; an open thread mentions only when it escalates.
-            if a.severity == CRITICAL and not a.expected and not (threaded and state.thread(a.fingerprint)):
+            if (
+                a.severity == CRITICAL
+                and not a.expected
+                and not (threaded and state.thread(a.fingerprint))
+            ):
                 payloads[a.fingerprint] = blocks.with_mention(payloads[a.fingerprint], mention)
     # New alerts that fire together usually share a cause, so two or more go out as one group.
     new = [a for a in to_send if threaded and state.thread(a.fingerprint) is None]
@@ -284,7 +304,7 @@ def _attach_events(pool: ProviderPool, anomaly: Anomaly) -> None:
         found = provider.events(
             anomaly.spec, anomaly.series, anomaly.window_start, anomaly.window_end, EVENTS_SHOWN
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("%s: could not look up its log entries: %s: %s", name, type(exc).__name__, exc)
         return
     anomaly.events = list(found)[:EVENTS_SHOWN]
@@ -315,12 +335,18 @@ def _read_reactions(threads: AlertThreads, state: StateStore, now: datetime) -> 
         try:
             if found.get(ACK) and not state.acked_by(fp):
                 state.acknowledge(fp, found[ACK][0])
-                threads.note(where, f":eyes: Acknowledged by <@{found[ACK][0]}>: no more reminders until it "
-                                    "resolves. An escalation to critical still posts.")
+                threads.note(
+                    where,
+                    f":eyes: Acknowledged by <@{found[ACK][0]}>: no more reminders until it "
+                    "resolves. An escalation to critical still posts.",
+                )
             if found.get(MUTE) and not state.mute_applied(fp):
                 state.mute(fp, now + MUTE_FOR, found[MUTE][0])
-                threads.note(where, f":no_bell: Muted by <@{found[MUTE][0]}> for 24 h: nothing more posts about it until "
-                                    f"{blocks.when(now + MUTE_FOR)}.")
+                threads.note(
+                    where,
+                    f":no_bell: Muted by <@{found[MUTE][0]}> for 24 h: nothing more posts about it until "
+                    f"{blocks.when(now + MUTE_FOR)}.",
+                )
         except SlackError as exc:
             log.warning("%s: could not note a reaction: %s", fp, exc)
 
@@ -329,7 +355,8 @@ def silenced_by(name: str, silences, now: datetime):
     """The silence that holds this alert now, if any."""
     lowered = name.lower()
     return next(
-        (s for s in silences if s.until > now and fnmatch.fnmatchcase(lowered, s.match.lower())), None
+        (s for s in silences if s.until > now and fnmatch.fnmatchcase(lowered, s.match.lower())),
+        None,
     )
 
 
@@ -350,8 +377,13 @@ def expected_by(anomaly: Anomaly, actors) -> str | None:
 
 
 def _send_threaded(
-    threads: AlertThreads, state: StateStore, anomaly: Anomaly, payload: dict,
-    post: Callable[[dict], None], now: datetime, mention: str | None = None,
+    threads: AlertThreads,
+    state: StateStore,
+    anomaly: Anomaly,
+    payload: dict,
+    post: Callable[[dict], None],
+    now: datetime,
+    mention: str | None = None,
 ) -> None:
     """Open a thread, or follow up in the open one. If the bot fails, the webhook still alerts."""
     fp = anomaly.fingerprint
@@ -366,7 +398,15 @@ def _send_threaded(
             group = open_thread.get("group")
             up = escalated(was, anomaly.severity) and not anomaly.expected
             threads.follow_up(
-                fp, open_thread["ts"], anomaly, payload, opened, now, up, group, mention if up else None,
+                fp,
+                open_thread["ts"],
+                anomaly,
+                payload,
+                opened,
+                now,
+                up,
+                group,
+                mention if up else None,
                 quiet=bool(open_thread.get("acked_by")) and not up,
             )
             state.update_thread(fp, payload, line=summary_line(anomaly))
@@ -374,19 +414,28 @@ def _send_threaded(
                 state.record(fp, anomaly.severity, now)  # the summary shows the new severity
                 _refresh_group(threads, state, group)
     except SlackError as exc:
-        log.warning("%s: bot post failed (%s); posting to the webhook instead",
-                    series_name(anomaly.spec, anomaly.series), exc)
+        log.warning(
+            "%s: bot post failed (%s); posting to the webhook instead",
+            series_name(anomaly.spec, anomaly.series),
+            exc,
+        )
         post(payload)
 
 
 def _send_group(
-    threads: AlertThreads, state: StateStore, anomalies: list[Anomaly], payloads: dict[str, dict],
-    post: Callable[[dict], None], now: datetime,
+    threads: AlertThreads,
+    state: StateStore,
+    anomalies: list[Anomaly],
+    payloads: dict[str, dict],
+    post: Callable[[dict], None],
+    now: datetime,
 ) -> dict[str, bool]:
     """A summary in the channel, then each alert's details in its thread. If the bot fails,
     each alert still goes to the webhook on its own. Returns whether each alert got out."""
     lines = {a.fingerprint: summary_line(a) for a in anomalies}
-    members = [{"ts": "new", "line": lines[a.fingerprint], "severity": a.severity} for a in anomalies]
+    members = [
+        {"ts": "new", "line": lines[a.fingerprint], "severity": a.severity} for a in anomalies
+    ]
     sent: dict[str, bool] = {}
 
     def webhook(anomaly: Anomaly) -> bool:
@@ -394,7 +443,9 @@ def _send_group(
             post(payloads[anomaly.fingerprint])
             return True
         except SlackError as exc:
-            log.error("%s: could not post alert: %s", series_name(anomaly.spec, anomaly.series), exc)
+            log.error(
+                "%s: could not post alert: %s", series_name(anomaly.spec, anomaly.series), exc
+            )
             return False
 
     try:
@@ -407,8 +458,11 @@ def _send_group(
         try:
             ts = threads.add_to_group(group, payloads[fp])
         except SlackError as exc:
-            log.warning("%s: could not add to its group (%s); posting to the webhook",
-                        series_name(anomaly.spec, anomaly.series), exc)
+            log.warning(
+                "%s: could not add to its group (%s); posting to the webhook",
+                series_name(anomaly.spec, anomaly.series),
+                exc,
+            )
             sent[fp] = webhook(anomaly)
             continue
         state.open_thread(fp, ts, payloads[fp], now, group=group, line=lines[fp])
@@ -442,7 +496,9 @@ def _resolve_quiet(
         except (SlackError, KeyError, ValueError) as exc:
             log.warning("%s: could not mark resolved: %s", fp, exc)
             continue
-        state.close_thread(fp, resolved_line(entry.get("line", ""), opened, now) if group else None, now)
+        state.close_thread(
+            fp, resolved_line(entry.get("line", ""), opened, now) if group else None, now
+        )
         if group:
             _refresh_group(threads, state, group)
         resolved += 1

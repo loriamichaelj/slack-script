@@ -3,14 +3,15 @@
 import tempfile
 import types
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
+
+from helpers import NOW
 
 from anomaly_alerts import azureblob, handler
 from anomaly_alerts.config import _state_location
 from anomaly_alerts.state import StateStore
-from helpers import NOW
 
 URL = "https://slackanomalydevapp.blob.core.windows.net/app/state/alerts.json"
 
@@ -25,16 +26,27 @@ NotFound.__name__ = "ResourceNotFoundError"
 class BlobNameTests(unittest.TestCase):
     def test_blob_urls_are_recognised(self):
         self.assertTrue(azureblob.is_blob_url(URL))
-        for other in ("s3://b/k", "https://example.com/a/b", "http://x.blob.core.windows.net/a/b", ".state/a.json", None):
+        for other in (
+            "s3://b/k",
+            "https://example.com/a/b",
+            "http://x.blob.core.windows.net/a/b",
+            ".state/a.json",
+            None,
+        ):
             self.assertFalse(azureblob.is_blob_url(other), other)
 
     def test_url_is_split_into_account_container_and_blob(self):
         self.assertEqual(
-            azureblob.parse(URL), ("https://slackanomalydevapp.blob.core.windows.net", "app", "state/alerts.json")
+            azureblob.parse(URL),
+            ("https://slackanomalydevapp.blob.core.windows.net", "app", "state/alerts.json"),
         )
 
     def test_a_url_without_a_blob_is_rejected(self):
-        for bad in ("https://a.blob.core.windows.net/", "https://a.blob.core.windows.net/only-container", "https://x.com/a/b"):
+        for bad in (
+            "https://a.blob.core.windows.net/",
+            "https://a.blob.core.windows.net/only-container",
+            "https://x.com/a/b",
+        ):
             with self.subTest(url=bad), self.assertRaises(ValueError):
                 azureblob.parse(bad)
 
@@ -113,7 +125,9 @@ class BlobConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             destination = str(Path(folder) / "config.yaml")
             path = handler.resolve_config(
-                "https://acct.blob.core.windows.net/app/config.yaml", destination=destination, blob_factory=factory
+                "https://acct.blob.core.windows.net/app/config.yaml",
+                destination=destination,
+                blob_factory=factory,
             )
             self.assertEqual(path, destination)
             self.assertEqual(Path(destination).read_bytes(), b"slack: {}\n")
@@ -121,5 +135,7 @@ class BlobConfigTests(unittest.TestCase):
 
     def test_a_local_path_never_touches_blob_storage(self):
         factory = mock.Mock()
-        self.assertEqual(handler.resolve_config("config/config.yaml", blob_factory=factory), "config/config.yaml")
+        self.assertEqual(
+            handler.resolve_config("config/config.yaml", blob_factory=factory), "config/config.yaml"
+        )
         factory.assert_not_called()

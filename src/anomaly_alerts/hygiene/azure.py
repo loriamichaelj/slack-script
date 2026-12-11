@@ -47,10 +47,22 @@ class AzureHygiene:
         self._opener = opener
 
     def _query(self, subscription: str, query: str) -> list[dict]:
-        body = json.dumps({"subscriptions": [subscription], "query": query,
-                           "options": {"resultFormat": "objectArray"}}).encode()
-        request = urllib.request.Request(API, data=body, method="POST", headers={
-            "Authorization": f"Bearer {self._token()}", "Content-Type": "application/json"})
+        body = json.dumps(
+            {
+                "subscriptions": [subscription],
+                "query": query,
+                "options": {"resultFormat": "objectArray"},
+            }
+        ).encode()
+        request = urllib.request.Request(
+            API,
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self._token()}",
+                "Content-Type": "application/json",
+            },
+        )
         with self._opener(request, timeout=30) as response:
             return json.loads(response.read().decode()).get("data") or []
 
@@ -63,12 +75,26 @@ class AzureHygiene:
         findings = []
         for row in self._query(subscription, EMPTY_GROUPS):
             if row["name"].lower() not in ignore:
-                findings.append(Finding("azure", "empty resource group", row["name"],
-                                        "holds nothing: delete it if it is not waiting for something", INFO))
+                findings.append(
+                    Finding(
+                        "azure",
+                        "empty resource group",
+                        row["name"],
+                        "holds nothing: delete it if it is not waiting for something",
+                        INFO,
+                    )
+                )
         for row in self._query(subscription, ORPHANS):
             if str(row.get("resourceGroup", "")).lower() in ignore:
                 continue
             kind = _KINDS.get(str(row.get("type", "")).lower(), "unattached resource")
-            findings.append(Finding("azure", kind, f"{row.get('resourceGroup')}/{row['name']}",
-                                    "attached to nothing, and still billed or still a way in", WARNING))
+            findings.append(
+                Finding(
+                    "azure",
+                    kind,
+                    f"{row.get('resourceGroup')}/{row['name']}",
+                    "attached to nothing, and still billed or still a way in",
+                    WARNING,
+                )
+            )
         return findings

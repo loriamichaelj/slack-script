@@ -13,7 +13,14 @@ import os
 from . import cli
 from .runtime import configure_logging, inline_config, load_secrets, resolve_config
 
-__all__ = ["lambda_handler", "run_event", "configure_logging", "inline_config", "load_secrets", "resolve_config"]
+__all__ = [
+    "configure_logging",
+    "inline_config",
+    "lambda_handler",
+    "load_secrets",
+    "resolve_config",
+    "run_event",
+]
 
 
 def lambda_handler(event, context):

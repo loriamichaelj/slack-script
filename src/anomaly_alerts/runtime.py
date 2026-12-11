@@ -68,21 +68,29 @@ def load_secrets(environ=None, client_factory=None) -> list[str]:
             try:
                 clients[service] = factory(service)
             except Exception as exc:
-                raise RuntimeError(f"cannot read secrets: {type(exc).__name__} starting the AWS client") from exc
+                raise RuntimeError(
+                    f"cannot read secrets: {type(exc).__name__} starting the AWS client"
+                ) from exc
         return clients[service]
 
     for name, secret in wanted.items():
         # Only the variable name is logged: never the value, and no error text that could hold it.
         try:
             if secret.startswith(_SSM_PREFIX):
-                parameter = client("ssm").get_parameter(Name=secret[len(_SSM_PREFIX):], WithDecryption=True)
+                parameter = client("ssm").get_parameter(
+                    Name=secret[len(_SSM_PREFIX) :], WithDecryption=True
+                )
                 environ[name] = parameter["Parameter"]["Value"]
             else:
-                environ[name] = client("secretsmanager").get_secret_value(SecretId=secret)["SecretString"]
+                environ[name] = client("secretsmanager").get_secret_value(SecretId=secret)[
+                    "SecretString"
+                ]
         except RuntimeError:
             raise
         except Exception as exc:
-            raise RuntimeError(f"could not read the secret for {name}: {type(exc).__name__}") from exc
+            raise RuntimeError(
+                f"could not read the secret for {name}: {type(exc).__name__}"
+            ) from exc
     return sorted(wanted)
 
 

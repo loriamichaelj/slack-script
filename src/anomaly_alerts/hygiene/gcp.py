@@ -14,8 +14,15 @@ from . import INFO, WARNING, Finding
 # Services that bill for something existing rather than running. A project whose only
 # charges are these has had nothing running in it.
 IDLE_SERVICES = {
-    "Cloud Key Management Service (KMS)", "Cloud Storage", "Cloud DNS", "Secret Manager",
-    "Artifact Registry", "Cloud Domains", "BigQuery", "Cloud Logging", "Cloud Monitoring",
+    "Cloud Key Management Service (KMS)",
+    "Cloud Storage",
+    "Cloud DNS",
+    "Secret Manager",
+    "Artifact Registry",
+    "Cloud Domains",
+    "BigQuery",
+    "Cloud Logging",
+    "Cloud Monitoring",
 }
 
 _QUERY = """
@@ -66,7 +73,10 @@ class GcpHygiene:
 
         by_project: dict[str, dict[str, tuple[float, float]]] = defaultdict(dict)
         for row in rows:
-            by_project[row["project"]][row["service"] or "Other"] = (float(row["gross"]), float(row["net"]))
+            by_project[row["project"]][row["service"] or "Other"] = (
+                float(row["gross"]),
+                float(row["net"]),
+            )
 
         findings = []
         for project in sorted(by_project):
@@ -77,20 +87,30 @@ class GcpHygiene:
             net = sum(n for _, n in services.values())
             if gross < min_amount:
                 continue
-            charged = sorted((s for s, (g, _) in services.items() if g > 0), key=lambda s: -services[s][0])
+            charged = sorted(
+                (s for s, (g, _) in services.items() if g > 0), key=lambda s: -services[s][0]
+            )
             names = ", ".join(charged[:3])
             if charged and all(s in IDLE_SERVICES for s in charged):
-                findings.append(Finding(
-                    "gcp", "idle project", project,
-                    f"{_money(gross)} in {days} days, all from things that sit idle ({names}): nothing ran "
-                    "there. Still needed?",
-                    WARNING,
-                ))
+                findings.append(
+                    Finding(
+                        "gcp",
+                        "idle project",
+                        project,
+                        f"{_money(gross)} in {days} days, all from things that sit idle ({names}): nothing ran "
+                        "there. Still needed?",
+                        WARNING,
+                    )
+                )
             elif net <= gross * 0.05:
-                findings.append(Finding(
-                    "gcp", "credit-covered spend", project,
-                    f"credits cover {_money(gross)} of spend in {days} days ({names}); it becomes a real bill when "
-                    "they run out",
-                    INFO,
-                ))
+                findings.append(
+                    Finding(
+                        "gcp",
+                        "credit-covered spend",
+                        project,
+                        f"credits cover {_money(gross)} of spend in {days} days ({names}); it becomes a real bill when "
+                        "they run out",
+                        INFO,
+                    )
+                )
         return findings

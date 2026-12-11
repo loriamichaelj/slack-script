@@ -116,7 +116,7 @@ class _BlobBackend:
     def read(self) -> str | None:
         try:
             return self._blob().download_blob().readall().decode()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if azureblob.is_not_found(exc):
                 return None
             raise
@@ -127,7 +127,7 @@ class _BlobBackend:
     def modified(self) -> datetime | None:
         try:
             return self._blob().get_blob_properties().last_modified
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if azureblob.is_not_found(exc):
                 return None
             raise
@@ -152,7 +152,7 @@ class StateStore:
             text = self._backend.read()
             data = json.loads(text) if text is not None else {}
             self._entries = data if isinstance(data, dict) else {}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             # A bad or unreachable state document must not stop alerting; worst case is a repeat alert.
             log.warning("ignoring unreadable state %s: %s", self._backend, exc)
             self._entries = {}
@@ -170,7 +170,9 @@ class StateStore:
             return True
         return SEVERITY_RANK[severity] > SEVERITY_RANK.get(entry.get("severity"), 0)
 
-    def record(self, fingerprint: str, severity: str, now: datetime, name: str | None = None) -> None:
+    def record(
+        self, fingerprint: str, severity: str, now: datetime, name: str | None = None
+    ) -> None:
         entry = self._entries.setdefault(fingerprint, {})
         entry.update({"at": now.isoformat(), "severity": severity})
         # A short history for the weekly summary (ADR 13): when each alert went out.
@@ -191,7 +193,9 @@ class StateStore:
                 if opened and (opened >= since or resolved is None or resolved >= since):
                     incidents.append((opened, resolved))
             if sent or incidents:
-                out.append({"name": entry.get("name") or "unnamed", "sent": sent, "incidents": incidents})
+                out.append(
+                    {"name": entry.get("name") or "unnamed", "sent": sent, "incidents": incidents}
+                )
         return out
 
     # An alert posted with the bot token is a thread: its message id, the message as posted
@@ -202,14 +206,24 @@ class StateStore:
         return entry if entry and entry.get("ts") else None
 
     def open_thread(
-        self, fingerprint: str, ts: str, payload: dict, now: datetime, *, group: str | None = None,
+        self,
+        fingerprint: str,
+        ts: str,
+        payload: dict,
+        now: datetime,
+        *,
+        group: str | None = None,
         line: str | None = None,
     ) -> None:
         """group is the summary message's id when this alert came in a group, and line is its
         line in that summary."""
         entry = self._entries.setdefault(fingerprint, {})
         entry.update({"ts": ts, "payload": payload, "opened": now.isoformat(), "quiet": 0})
-        incidents = [i for i in entry.get("incidents") or [] if _parse(i.get("opened")) and now - _parse(i["opened"]) <= _HISTORY]
+        incidents = [
+            i
+            for i in entry.get("incidents") or []
+            if _parse(i.get("opened")) and now - _parse(i["opened"]) <= _HISTORY
+        ]
         entry["incidents"] = incidents + [{"opened": now.isoformat(), "resolved": None}]
         for key, value in (("group", group), ("line", line)):
             if value is None:
@@ -243,11 +257,17 @@ class StateStore:
         if fingerprint in self._entries:
             self._entries[fingerprint]["quiet"] = 0
 
-    def close_thread(self, fingerprint: str, resolved_line: str | None = None, now: datetime | None = None) -> None:
+    def close_thread(
+        self, fingerprint: str, resolved_line: str | None = None, now: datetime | None = None
+    ) -> None:
         """The alert resolved. The cooldown entry stays, so a quick return does not re-alert at
         once, and so does its place in a group, shown as resolved."""
         entry = self._entries.get(fingerprint, {})
-        if now is not None and entry.get("incidents") and entry["incidents"][-1].get("resolved") is None:
+        if (
+            now is not None
+            and entry.get("incidents")
+            and entry["incidents"][-1].get("resolved") is None
+        ):
             entry["incidents"][-1]["resolved"] = now.isoformat()
         for key in ("ts", "payload", "opened", "quiet", "acked_by"):
             entry.pop(key, None)
@@ -265,7 +285,9 @@ class StateStore:
 
     def mute(self, fingerprint: str, until: datetime, user: str) -> None:
         entry = self._entries[fingerprint]
-        entry.update({"muted_until": until.isoformat(), "muted_by": user, "muted_ts": entry.get("ts")})
+        entry.update(
+            {"muted_until": until.isoformat(), "muted_by": user, "muted_ts": entry.get("ts")}
+        )
 
     def mute_applied(self, fingerprint: str) -> bool:
         """Whether this open thread's mute reaction was already counted."""
@@ -282,7 +304,7 @@ class StateStore:
         """When an alert run last saved this file, or None if none has. Every run saves it."""
         try:
             return self._backend.modified()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("cannot read state time %s: %s", self._backend, exc)
             return None
 

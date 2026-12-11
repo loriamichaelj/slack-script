@@ -83,6 +83,11 @@ class GcpCostProvider:
         for row in result:
             currency = row["currency"] or currency
             rows.append(
-                DailyCost(row["day"], row["service"] or "Other", float(row["amount"]), row.get("account") or "")
+                DailyCost(
+                    row["day"],
+                    row["service"] or "Other",
+                    float(row["amount"]),
+                    row.get("account") or "",
+                )
             )
         return CostData(provider="gcp", scope=project or table, currency=currency, rows=rows)

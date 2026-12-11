@@ -116,7 +116,11 @@ class SlackBot:
             ):
                 levels = payload.get("levels")
                 found.append(
-                    Found(message["ts"], message.get("blocks") or [], levels if isinstance(levels, dict) else {})
+                    Found(
+                        message["ts"],
+                        message.get("blocks") or [],
+                        levels if isinstance(levels, dict) else {},
+                    )
                 )
         return sorted(found, key=lambda f: float(f.ts))
 
@@ -131,19 +135,32 @@ class SlackBot:
         """Post in a message's thread; broadcast also shows the reply in the channel."""
         reply = self._call(
             "chat.postMessage",
-            {"channel": self.channel, "thread_ts": thread_ts, "reply_broadcast": broadcast,
-             **message, "unfurl_links": False},
+            {
+                "channel": self.channel,
+                "thread_ts": thread_ts,
+                "reply_broadcast": broadcast,
+                **message,
+                "unfurl_links": False,
+            },
         )
         return reply["ts"]
 
     def update(self, ts: str, message: dict, metadata: dict) -> None:
-        self._call("chat.update", {"channel": self.channel, "ts": ts, **message, "metadata": metadata})
+        self._call(
+            "chat.update", {"channel": self.channel, "ts": ts, **message, "metadata": metadata}
+        )
 
     def reactions(self, ts: str) -> dict[str, list[str]]:
         """The reactions on one message, as emoji name -> user IDs. Needs reactions:read."""
-        reply = self._call("reactions.get", {"channel": self.channel, "timestamp": ts, "full": "true"}, form=True)
+        reply = self._call(
+            "reactions.get", {"channel": self.channel, "timestamp": ts, "full": "true"}, form=True
+        )
         message = reply.get("message") or {}
-        return {r["name"]: list(r.get("users") or []) for r in message.get("reactions") or [] if r.get("name")}
+        return {
+            r["name"]: list(r.get("users") or [])
+            for r in message.get("reactions") or []
+            if r.get("name")
+        }
 
     def delete(self, ts: str) -> None:
         self._call("chat.delete", {"channel": self.channel, "ts": ts})
