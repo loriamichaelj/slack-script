@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "anomaly-alerts"
-version = "1.0.0"
+version = "1.2.0"
 description = "Detect metric anomalies on AWS, Azure and GCP and post rich alerts to Slack."
 readme = "README.md"
 requires-python = ">=3.11"
