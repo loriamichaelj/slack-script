@@ -1,13 +1,17 @@
 # GCP dev
 
-Runs anomaly-alerts in `slack-anomaly-dev` as four Cloud Run jobs on Cloud Scheduler, reading metrics from the whole org through the project's metrics scope.
+Runs anomaly-alerts in `slack-anomaly-dev` as six Cloud Run jobs on Cloud Scheduler, reading metrics from the whole org through the project's metrics scope.
 
 | Job | Schedule | Command |
 | --- | --- | --- |
-| `anomaly-run` | every 5 minutes | anomaly alerts |
+| `anomaly-run` | every 10 minutes | anomaly alerts |
 | `routine-heartbeat` | 00:02, 06:02, 12:02, 18:02 | `routine --kind heartbeat` |
 | `routine-digest` | 09:02 | `routine --kind digest` |
 | `routine-cost` | 09:32 | `routine --kind cost` |
+| `routine-hygiene` | Mondays 09:47 | `routine --kind hygiene` |
+| `routine-weekly` | Mondays 09:57 | `routine --kind weekly` |
+
+The alert job runs every 10 minutes, not 5 as on AWS and Azure: each run pays about a minute of Cloud Run start-up whatever it does, so the number of runs is the cost, and half as many keep the CPU inside the free tier.
 
 Times are in `time_zone` (default `America/New_York`). The routine jobs share one Slack message with the other clouds (`slack.shared_message`, see [examples/slack-app.md](../../../examples/slack-app.md)), so they run a few minutes apart: AWS on the hour, GCP two minutes after, Azure four after. Each adds its own section, and a cloud that has not reported shows as waiting. If the bot token is missing or Slack refuses, the job posts its own message to the webhook instead.
 
