@@ -30,3 +30,7 @@ terraform init \
   -backend-config="container_name=seed-tfstate"
 terraform apply
 ```
+
+## Budget
+
+`budget.tf` sets a monthly cost budget of 5 in the billing currency (`monthly_budget`) for the whole subscription. Azure emails everyone with the Owner role on the subscription when actual spend passes 80% and when the month is forecast to pass the limit, so no address is stored anywhere. It works even if the alert job is down, and budgets are free. `seed-admin` creates it with the Owner role it already has.

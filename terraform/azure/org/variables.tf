@@ -27,3 +27,9 @@ variable "github_repo" {
   type        = string
   default     = "slack-script"
 }
+
+variable "monthly_budget" {
+  description = "Monthly cost limit for the subscription budget, in the billing currency. Matches the cost report's budget."
+  type        = number
+  default     = 5
+}

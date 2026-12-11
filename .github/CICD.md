@@ -24,6 +24,7 @@ GitHub Actions for this repo, the same on every cloud.
 - **Job names** say what and where: `plan gcp/seed`, `apply aws/seed`.
 - **Identities** have the same name on every cloud, as a GCP service account or an AWS role: `tf-planner` (read-only plan), `seed-admin` (applies seed roots), `dev-deployer` (applies and destroys dev roots), `anomaly-runtime` (the app at run time).
 - **GitHub environments** are `CI` (plans and destroys, needs a reviewer), `SEED` (applies seed, needs a reviewer) and `DEV` (applies dev, `dev` branch only).
+- **Repository secrets:** `AWS_BUDGET_EMAIL` (where the AWS budget emails, passed to Terraform as `TF_VAR_budget_email`) and `SLACK_ROUTINE_WEBHOOK_URL` (where `tf drift` posts). Both are optional.
 - **Repository variables** are `<CLOUD>_<THING>`: `GCP_WORKLOAD_IDENTITY_PROVIDER`, `AWS_ACCOUNT_ID`, and for Azure `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and one client ID per identity (`AZURE_CLIENT_ID_TF_PLANNER`, `_SEED_ADMIN`, `_DEV_DEPLOYER`), because on Azure each identity is its own app registration. They are set once after that cloud's seed is applied, and they are also the switch that turns that cloud's workflows on.
 
 ## How it fits together

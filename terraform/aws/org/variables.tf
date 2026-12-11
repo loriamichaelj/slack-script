@@ -27,3 +27,16 @@ variable "github_repo" {
   type        = string
   default     = "slack-script"
 }
+
+variable "monthly_budget" {
+  description = "Monthly cost limit in USD for the account budget. Matches the cost report's budget."
+  type        = number
+  default     = 5
+}
+
+variable "budget_email" {
+  description = "Where budget alerts go. Set from the AWS_BUDGET_EMAIL GitHub secret; empty means no budget."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
