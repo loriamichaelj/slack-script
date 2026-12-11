@@ -26,3 +26,9 @@ variable "billing_table" {
   type        = string
   default     = "tensile-runway-511902-q9.shiptrack_billing_export.gcp_billing_export_v1_01B37B_E44281_12EC5F"
 }
+
+variable "org_id" {
+  description = "Organization whose billed projects the hygiene report checks against the metrics scope."
+  type        = string
+  default     = "618554946741"
+}

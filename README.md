@@ -120,7 +120,7 @@ anomaly-alerts [run | routine] --config PATH [--kind KIND] [--only aws|azure|gcp
 | `routine --kind heartbeat` | Shows that the jobs are alive: metrics read per cloud, anything flagged now, when the alert job last ran and its alerts in the last 24 hours, active silences | every 6 hours |
 | `routine --kind digest` | One row per metric, worst first: critical, warning, failed, learning, ok | daily |
 | `routine --kind cost` | Yesterday's spend per account against its baseline, top services, month to date against the budget | daily |
-| `routine --kind hygiene` | Read-only findings: idle projects, unused IAM roles, orphaned Azure resources, expiring domains | weekly |
+| `routine --kind hygiene` | Read-only findings: idle projects, GCP projects outside the metrics scope, unused IAM roles, orphaned Azure resources, expiring domains | weekly |
 | `routine --kind weekly` | The week in alerts, and spend week over week | weekly |
 
 The other options:

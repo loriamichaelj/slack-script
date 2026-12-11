@@ -16,6 +16,7 @@ SHARED = {"slack_channel_id": "C0123456789", "time_zone": "America/New_York"}
 VALUES = {
     "gcp": {
         "project_id": "my-project",
+        "org_id": "618554946741",
         "billing_table": "p.d.t",
         "mount_path": "/mnt/app",
         **SHARED,
