@@ -1,6 +1,6 @@
 # Azure dev
 
-Runs anomaly-alerts in `Azure subscription 1` (east us) as four Azure Container Apps jobs, each on a cron schedule. They run the same container image as the Cloud Run jobs on GCP and the Lambda on AWS.
+Runs anomaly-alerts in `Azure subscription 1` (east us) as six Azure Container Apps jobs, each on a cron schedule. They run the same container image as the Cloud Run jobs on GCP and the Lambda on AWS.
 
 | Job | Cron (UTC) | Runs at (New York) | Command |
 | --- | --- | --- | --- |
@@ -8,12 +8,14 @@ Runs anomaly-alerts in `Azure subscription 1` (east us) as four Azure Container 
 | `routine-heartbeat` | `4 4,5,10,11,16,17,22,23 * * *` | 00:04, 06:04, 12:04, 18:04 | `routine --kind heartbeat --local-hours 0,6,12,18` |
 | `routine-digest` | `4 13,14 * * *` | 09:04 | `routine --kind digest --local-hours 9` |
 | `routine-cost` | `34 13,14 * * *` | 09:34 | `routine --kind cost --local-hours 9` |
+| `routine-hygiene` | `49 13,14 * * 1` | Mondays 09:49 | `routine --kind hygiene --local-hours 9` |
+| `routine-weekly` | `59 13,14 * * 1` | Mondays 09:59 | `routine --kind weekly --local-hours 9` |
 
 Container Apps cron is in UTC only, so each routine job is started at both UTC hours its New York hour can fall on, and `--local-hours` makes the wrong one exit at once without posting. That keeps the reports on the same New York time as AWS and GCP through daylight saving. The routine jobs share one Slack message with the other clouds (`slack.shared_message`, see [examples/slack-app.md](../../../examples/slack-app.md)), so they run a few minutes apart: AWS on the hour, GCP two minutes after, Azure four after. Each adds its own section, and a cloud that has not reported shows as waiting. If the bot token is missing or Slack refuses, the job posts its own message to the webhook instead. A failed run is not retried, because a retry could post the same alert twice: the next schedule picks up what was missed.
 
 ## What it creates
 
-- a Container Apps environment on the Consumption plan, and the four jobs (0.25 vCPU, 0.5 GB each), which scale to zero between runs
+- a Container Apps environment on the Consumption plan, and the six jobs (0.25 vCPU, 0.5 GB each), which scale to zero between runs
 - a storage account `slackanomalydevapp` with the cooldown state at `app/state/alerts.json`, reached with Entra tokens only
 - a Log Analytics workspace for the jobs' logs, capped at 0.1 GB a day and kept for 30 days
 - the data role the runtime identity needs on the state container
@@ -28,7 +30,7 @@ The jobs run as the `anomaly-runtime` managed identity from SEED, which reads Az
 ## How it gets deployed
 
 - `tf apply` (on merge, `DEV` environment) creates the jobs on a public placeholder image.
-- `deploy azure dev` builds the `cli` target of the repo's Dockerfile with the Azure libraries, pushes it to GitHub's container registry as `ghcr.io/<owner>/<repo>/anomaly-alerts:sha-<commit>`, and points the four jobs at it. It also runs on any app change. Terraform ignores the image after creation, so the two never undo each other.
+- `deploy azure dev` builds the `cli` target of the repo's Dockerfile with the Azure libraries, pushes it to GitHub's container registry as `ghcr.io/<owner>/<repo>/anomaly-alerts:sha-<commit>`, and points the six jobs at it. It also runs on any app change. Terraform ignores the image after creation, so the two never undo each other.
 
 ### The image must be public
 

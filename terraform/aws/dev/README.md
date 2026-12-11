@@ -1,6 +1,6 @@
 # AWS dev
 
-Runs anomaly-alerts in account `370767313925` (us-east-1) as one Lambda function started by four EventBridge Scheduler schedules.
+Runs anomaly-alerts in account `370767313925` (us-east-1) as one Lambda function started by six EventBridge Scheduler schedules.
 
 | Schedule | When | Event sent to the Lambda |
 | --- | --- | --- |
@@ -8,6 +8,8 @@ Runs anomaly-alerts in account `370767313925` (us-east-1) as one Lambda function
 | `routine-heartbeat` | 00:00, 06:00, 12:00, 18:00 | `{"command": "routine", "kind": "heartbeat"}` |
 | `routine-digest` | 09:00 | `{"command": "routine", "kind": "digest"}` |
 | `routine-cost` | 09:30 | `{"command": "routine", "kind": "cost"}` |
+| `routine-hygiene` | Mondays 09:45 | `{"command": "routine", "kind": "hygiene"}` |
+| `routine-weekly` | Mondays 09:55 | `{"command": "routine", "kind": "weekly"}` |
 
 Times are in `time_zone` (default `America/New_York`). A failed run is not retried, because a retry could post the same alert twice: the next schedule picks up what was missed.
 
@@ -17,7 +19,7 @@ The routine jobs share one Slack message with the other clouds (`slack.shared_me
 
 - the `anomaly-alerts` Lambda, a container image from the `anomaly-alerts` ECR repository (256 MB, 5 minute timeout), and its log group (14 days)
 - the app bucket `slack-anomaly-dev-anomaly-app`, with `config.yaml` (rendered from `config.yaml.tftpl`) and the cooldown state at `state/alerts.json`
-- the four schedules, and the `slack-anomaly-scheduler` role they start the Lambda as (it may only invoke that function)
+- the six schedules, and the `slack-anomaly-scheduler` role they start the Lambda as (it may only invoke that function)
 
 The Lambda runs as `anomaly-runtime`, and the webhook secrets come from SEED. The function reads the config from S3 and the webhook URLs and bot token from SSM Parameter Store (free SecureStrings under `/anomaly-alerts`) at the start of each run, so editing the template changes metrics without a code deploy.
 

@@ -116,7 +116,7 @@ anomaly-alerts [run | routine] --config PATH [--kind KIND] [--only aws|azure|gcp
 
 | Command | What it does | Typical schedule |
 | --- | --- | --- |
-| `run` (default) | Checks every metric that is due and alerts on anomalies. Follows up on open alerts and resolves quiet ones | every 5 minutes |
+| `run` (default) | Checks every metric that is due and alerts on anomalies. Follows up on open alerts and resolves quiet ones | every 5 minutes (10 on GCP) |
 | `routine --kind heartbeat` | Shows that the jobs are alive: metrics read per cloud, anything flagged now, when the alert job last ran and its alerts in the last 24 hours, active silences | every 6 hours |
 | `routine --kind digest` | One row per metric, worst first: critical, warning, failed, learning, ok | daily |
 | `routine --kind cost` | Yesterday's spend per account against its baseline, top services, month to date against the budget | daily |
@@ -199,11 +199,11 @@ To set up a cloud:
      - `cli` target for Azure, pushed to GHCR
      - `cli` target for GCP, pushed to Artifact Registry
 
-On every cloud the jobs run on the same New York schedule:
+The jobs run on the same New York schedule on every cloud, except that the GCP alert job runs half as often to stay in the free tier:
 
 | Job | When |
 | --- | --- |
-| `run` | every 5 minutes |
+| `run` | every 5 minutes on AWS and Azure, every 10 on GCP |
 | heartbeat | 00:00, 06:00, 12:00 and 18:00 |
 | digest | 09:00 daily |
 | cost | 09:30 daily |
