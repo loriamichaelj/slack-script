@@ -1,9 +1,13 @@
+import sys
+import types
 import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
+from unittest import mock
 
 from helpers import NOW, make_spec
 
+from anomaly_alerts.providers import azure
 from anomaly_alerts.providers.azure import AzureProvider
 
 RESOURCE = (
@@ -81,6 +85,30 @@ class AzureProviderTests(unittest.TestCase):
         naive = NS(timestamp=datetime(2026, 10, 28, 11, 0), average=1.0)
         series = AzureProvider(client=FakeClient([naive])).fetch(self.spec(), NOW, NOW)
         self.assertEqual(series.points[0].ts.tzinfo, UTC)
+
+
+class DefaultClientTests(unittest.TestCase):
+    def test_clients_ride_out_a_busy_minute(self):
+        # Azure Monitor answers 529 (ServerBusy) for a few seconds at a time: the SDK's own
+        # 3 retries in about 5 seconds were not enough, so both clients get longer waits.
+        made = []
+
+        def client(name):
+            return lambda credential, **kwargs: made.append((name, kwargs))
+
+        fakes = {
+            "azure": types.ModuleType("azure"),
+            "azure.identity": NS(DefaultAzureCredential=lambda: "cred"),
+            "azure.monitor": types.ModuleType("azure.monitor"),
+            "azure.monitor.query": NS(
+                MetricsQueryClient=client("metrics"), LogsQueryClient=client("logs")
+            ),
+        }
+        with mock.patch.dict(sys.modules, fakes):
+            azure._default_client()
+            azure._default_client("logs")
+        expected = {"retry_status": 5, "retry_backoff_factor": 2.0, "retry_backoff_max": 30}
+        self.assertEqual(made, [("metrics", expected), ("logs", expected)])
 
 
 if __name__ == "__main__":

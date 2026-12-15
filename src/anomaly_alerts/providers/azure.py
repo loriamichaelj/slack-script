@@ -13,6 +13,12 @@ from datetime import UTC, datetime, timedelta
 
 from ..models import AuditEvent, MetricSpec, Point, Series
 
+# Azure Monitor sheds load with HTTP 529 ("ServerBusy") for a few seconds at a time. The SDK
+# retries it, but by default only 3 times within about 5 seconds, which is not enough. These
+# waits are 0, 4, 8, 16 then 30 seconds: a busy minute is ridden out, and a run still ends well
+# inside the 5 minute job timeout.
+RETRY_SETTINGS = {"retry_status": 5, "retry_backoff_factor": 2.0, "retry_backoff_max": 30}
+
 # Config value -> (name the API expects, attribute on each returned data point)
 _AGGREGATIONS = {
     "average": ("Average", "average"),
@@ -33,7 +39,7 @@ def _default_client(kind: str = "metrics"):
             "run: pip install 'anomaly-alerts[azure]'"
         ) from exc
     client = LogsQueryClient if kind == "logs" else MetricsQueryClient
-    return client(DefaultAzureCredential())
+    return client(DefaultAzureCredential(), **RETRY_SETTINGS)
 
 
 def _aware(ts: datetime) -> datetime:
