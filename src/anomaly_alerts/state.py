@@ -20,6 +20,9 @@ from .models import SEVERITY_RANK
 log = logging.getLogger(__name__)
 
 _KEEP = timedelta(days=7)
+# Reserved key in the state document for metrics whose last reads failed. It holds no alert,
+# so it is kept apart from the alert entries.
+_FETCH_FAILURES = "_fetch_failures"
 _HISTORY = timedelta(days=8)  # long enough for a weekly summary
 
 
@@ -146,16 +149,31 @@ class StateStore:
         self._backend = _backend(location)
         self.cooldown = timedelta(seconds=cooldown_seconds)
         self._entries: dict[str, dict] = {}
+        self._fetch_failures: dict[str, dict] = {}
 
     def load(self) -> None:
         try:
             text = self._backend.read()
             data = json.loads(text) if text is not None else {}
             self._entries = data if isinstance(data, dict) else {}
+            failures = self._entries.pop(_FETCH_FAILURES, {})
+            self._fetch_failures = failures if isinstance(failures, dict) else {}
         except Exception as exc:
             # A bad or unreachable state document must not stop alerting; worst case is a repeat alert.
             log.warning("ignoring unreadable state %s: %s", self._backend, exc)
             self._entries = {}
+            self._fetch_failures = {}
+
+    def fetch_failed(self, metric: str, now: datetime) -> int:
+        """Count one more run in a row in which this metric could not be read, and return
+        the count."""
+        entry = self._fetch_failures.get(metric)
+        streak = int(entry.get("streak", 0)) + 1 if isinstance(entry, dict) else 1
+        self._fetch_failures[metric] = {"streak": streak, "at": now.isoformat()}
+        return streak
+
+    def fetch_ok(self, metric: str) -> None:
+        self._fetch_failures.pop(metric, None)
 
     def allow(self, fingerprint: str, severity: str, now: datetime) -> bool:
         """True if this anomaly should alert: no recent alert, cooldown over, or it escalated."""
@@ -314,7 +332,14 @@ class StateStore:
 
     def save(self, now: datetime) -> None:
         self._entries = {fp: e for fp, e in self._entries.items() if _recent(e, now)}
-        self._backend.write(json.dumps(self._entries, indent=2, sort_keys=True))
+        # A metric taken out of the config stops being read, so its streak would never clear.
+        self._fetch_failures = {
+            m: e for m, e in self._fetch_failures.items() if isinstance(e, dict) and _recent(e, now)
+        }
+        document = dict(self._entries)
+        if self._fetch_failures:
+            document[_FETCH_FAILURES] = self._fetch_failures
+        self._backend.write(json.dumps(document, indent=2, sort_keys=True))
 
 
 def _at(entry: dict) -> datetime | None:

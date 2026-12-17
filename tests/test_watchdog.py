@@ -75,6 +75,7 @@ class CliPingTests(unittest.TestCase):
             resolved=0,
             silenced=0,
             fetch_errors=0 if ok else 1,
+            fetch_errors_tolerated=0,
             post_errors=0,
         )
         with (
