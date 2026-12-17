@@ -130,6 +130,7 @@ The other options:
 Exit codes:
 - **0:** the run succeeded.
 - **1:** a fetch or Slack post failed. A routine report returns 1 only when its post failed.
+  A cloud API that is busy or unreachable (HTTP 429, 5xx or Azure's 529, or a timeout) is skipped for that run and fails it only once the same metric has failed 3 runs in a row.
 - **2:** the config or setup is wrong.
 
 ### Configuration

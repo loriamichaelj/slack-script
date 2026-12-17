@@ -22,6 +22,24 @@ class StateTests(unittest.TestCase):
     def test_new_fingerprint_alerts(self):
         self.assertTrue(self.store().allow("fp", "warning", NOW))
 
+    def test_fetch_failures_count_runs_in_a_row_and_survive_a_save(self):
+        s = self.store()
+        self.assertEqual(s.fetch_failed("cpu", NOW), 1)
+        self.assertEqual(s.fetch_failed("cpu", NOW), 2)
+        s.save(NOW)
+        s = self.store()
+        self.assertEqual(s.fetch_failed("cpu", NOW), 3)
+        s.fetch_ok("cpu")
+        self.assertEqual(s.fetch_failed("cpu", NOW), 1)
+
+    def test_fetch_failures_are_not_alerts_and_expire(self):
+        s = self.store()
+        s.fetch_failed("gone", NOW)
+        self.assertEqual(s.alerted_since(NOW - timedelta(hours=1)), 0)
+        self.assertEqual(s.open_threads(), {})
+        s.save(NOW + timedelta(days=8))
+        self.assertEqual(self.store().fetch_failed("gone", NOW), 1)
+
     def test_cooldown_silences_repeats_then_expires(self):
         s = self.store()
         s.record("fp", "warning", NOW)

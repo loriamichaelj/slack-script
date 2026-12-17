@@ -176,6 +176,7 @@ class CliUsesRuntimeTests(unittest.TestCase):
                 resolved=0,
                 silenced=0,
                 fetch_errors=0,
+                fetch_errors_tolerated=0,
                 post_errors=0,
             )
             code, _, _ = self.run_cli({"ANOMALY_CONFIG_B64": encoded()})

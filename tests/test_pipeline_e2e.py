@@ -112,6 +112,33 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual((result.fetch_errors, result.fetched, result.posted), (1, 1, 1))
 
+    def test_a_busy_cloud_fails_the_run_only_after_three_runs_in_a_row(self):
+        busy = TimeoutError("query service overloaded")
+        spec = make_spec(name="bad")
+        for minutes in (0, 5):
+            with self.assertLogs("anomaly_alerts.pipeline", "WARNING"):
+                result = self.run_once(
+                    [spec], FakeProvider({"bad": busy}), now=NOW + timedelta(minutes=minutes)
+                )
+            self.assertTrue(result.ok, minutes)
+            self.assertEqual((result.fetch_errors, result.fetch_errors_tolerated), (1, 1))
+        with self.assertLogs("anomaly_alerts.pipeline", "ERROR") as logs:
+            result = self.run_once(
+                [spec], FakeProvider({"bad": busy}), now=NOW + timedelta(minutes=10)
+            )
+        self.assertFalse(result.ok)
+        self.assertIn("3 runs in a row", logs.output[-1])
+
+    def test_a_read_in_between_starts_the_count_again(self):
+        busy = TimeoutError("query service overloaded")
+        spec = make_spec()
+        for minutes, outcome in ((0, busy), (5, busy), (10, make_series(BASE)), (15, busy)):
+            with self.assertNoLogs("anomaly_alerts.pipeline", "ERROR"):
+                result = self.run_once(
+                    [spec], FakeProvider({"cpu": outcome}), now=NOW + timedelta(minutes=minutes)
+                )
+            self.assertTrue(result.ok, minutes)
+
     def test_alert_limit_posts_the_worst_first_and_one_summary(self):
         series = {
             f"m{i}": make_series(BASE + [12] * 9 + [10 + 30 * (i + 1)] * 3, resource=f"r{i}")

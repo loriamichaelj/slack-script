@@ -1,6 +1,7 @@
 """Command line entry point.
 
-Exit codes: 0 ok, 1 a fetch or Slack post failed, 2 bad config or setup.
+Exit codes: 0 ok, 1 a fetch or Slack post failed, 2 bad config or setup. A cloud API that is
+busy or unreachable fails an alert run only once the same metric has failed 3 runs in a row.
 A routine report exits 1 only if its Slack post failed: fetch errors are shown in the report.
 """
 
@@ -250,7 +251,7 @@ def main(argv=None) -> int:
     )
     log.info(
         "run complete: %d metrics fetched, %d anomalies, %d posted, %d in cooldown, %d over limit, "
-        "%d resolved, %d silenced, %d fetch errors, %d post errors",
+        "%d resolved, %d silenced, %d fetch errors (%d tolerated), %d post errors",
         result.fetched,
         result.anomalies,
         result.posted,
@@ -259,6 +260,7 @@ def main(argv=None) -> int:
         result.resolved,
         result.silenced,
         result.fetch_errors,
+        result.fetch_errors_tolerated,
         result.post_errors,
     )
     if not args.dry_run:

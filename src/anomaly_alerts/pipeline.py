@@ -13,6 +13,7 @@ from .config import Config
 from .detectors.guards import evaluate
 from .models import CRITICAL, SEVERITY_RANK, Anomaly, MetricSpec, Point, Series, series_name
 from .providers import ProviderPool
+from .providers.base import transient
 from .slack import blocks
 from .slack.client import SlackError
 from .slack.threads import (
@@ -31,12 +32,16 @@ log = logging.getLogger(__name__)
 
 RECENT_POINTS = 12
 EVENTS_SHOWN = 5  # audit entries listed in an alert; more are counted, not listed
+# A busy or unreachable cloud API fails the run only once the same metric has failed this many
+# runs in a row (15 minutes at a 5 minute schedule). One busy moment is not worth an alert.
+FAILED_RUNS_BEFORE_ERROR = 3
 
 
 @dataclass
 class RunResult:
     fetched: int = 0
     fetch_errors: int = 0
+    fetch_errors_tolerated: int = 0  # transient, and not yet FAILED_RUNS_BEFORE_ERROR in a row
     anomalies: int = 0
     in_cooldown: int = 0
     over_limit: int = 0
@@ -47,7 +52,7 @@ class RunResult:
 
     @property
     def ok(self) -> bool:
-        return self.fetch_errors == 0 and self.post_errors == 0
+        return self.fetch_errors == self.fetch_errors_tolerated and self.post_errors == 0
 
 
 def floor_ts(dt: datetime, period_seconds: int) -> datetime:
@@ -129,6 +134,7 @@ class MetricOutcome:
     series: Series | None = None
     anomaly: Anomaly | None = None
     error: str | None = None
+    transient: bool = False  # the error was the cloud being busy or unreachable for a moment
     values: list[float] = field(default_factory=list)  # cleaned, oldest first
 
 
@@ -161,8 +167,18 @@ def scan(
         try:
             fetched = pool.get(spec.provider).fetch(spec, start, now)
         except Exception as exc:  # one bad metric must not stop the others
-            log.error("%s: fetch failed: %s: %s", spec.name, type(exc).__name__, exc)
-            outcomes.append(MetricOutcome(spec, error=f"{type(exc).__name__}: {exc}"))
+            busy = transient(exc)
+            log.log(
+                logging.WARNING if busy else logging.ERROR,
+                "%s: fetch failed%s: %s: %s",
+                spec.name,
+                " (cloud busy or unreachable)" if busy else "",
+                type(exc).__name__,
+                exc,
+            )
+            outcomes.append(
+                MetricOutcome(spec, error=f"{type(exc).__name__}: {exc}", transient=busy)
+            )
             continue
         # A metric split by group_by comes back as several series, each tested on its own.
         for series in fetched if isinstance(fetched, list) else [fetched]:
@@ -201,7 +217,13 @@ def run(
     for outcome in scan(config, pool, now, only, due_only=True):
         if outcome.series is None:
             result.fetch_errors += 1
+            streak = state.fetch_failed(outcome.spec.name, now)
+            if outcome.transient and streak < FAILED_RUNS_BEFORE_ERROR:
+                result.fetch_errors_tolerated += 1
+            elif outcome.transient:
+                log.error("%s: fetch failed %d runs in a row", outcome.spec.name, streak)
             continue
+        state.fetch_ok(outcome.spec.name)
         result.fetched += 1
         s = outcome.series
         scanned.add(f"{s.provider}|{s.scope}|{s.resource}|{s.metric}")
