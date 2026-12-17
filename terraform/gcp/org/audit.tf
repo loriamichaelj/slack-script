@@ -24,10 +24,11 @@ locals {
       description = "Log sinks, buckets or exclusions changed or deleted."
       filter      = "${local.activity} AND protoPayload.serviceName=\"logging.googleapis.com\" AND (protoPayload.methodName:\"DeleteSink\" OR protoPayload.methodName:\"UpdateSink\" OR protoPayload.methodName:\"DeleteBucket\" OR protoPayload.methodName:\"UpdateBucket\" OR protoPayload.methodName:\"Exclusion\")"
     }
-    # A bucket opened to everyone, or a firewall rule opened to the whole internet.
+    # A bucket opened to everyone, or a firewall rule opened to the whole internet. A deny rule
+    # from 0.0.0.0/0 closes the network instead, so it is left out.
     "audit-made-public" = {
-      description = "Buckets granted to allUsers or allAuthenticatedUsers, and firewall rules opened to 0.0.0.0/0."
-      filter      = "${local.activity} AND ((protoPayload.methodName=\"storage.setIamPermissions\" AND (protoPayload.serviceData.policyDelta.bindingDeltas.member=\"allUsers\" OR protoPayload.serviceData.policyDelta.bindingDeltas.member=\"allAuthenticatedUsers\")) OR (resource.type=\"gce_firewall_rule\" AND protoPayload.request.sourceRanges=\"0.0.0.0/0\"))"
+      description = "Buckets granted to allUsers or allAuthenticatedUsers, and allow firewall rules opened to 0.0.0.0/0."
+      filter      = "${local.activity} AND ((protoPayload.methodName=\"storage.setIamPermissions\" AND (protoPayload.serviceData.policyDelta.bindingDeltas.member=\"allUsers\" OR protoPayload.serviceData.policyDelta.bindingDeltas.member=\"allAuthenticatedUsers\")) OR (resource.type=\"gce_firewall_rule\" AND protoPayload.request.sourceRanges=\"0.0.0.0/0\" AND NOT protoPayload.request.denieds:*))"
     }
     # The footprint grew or moved: a project created, moved or deleted, or an API turned on.
     "audit-new-footprint" = {
