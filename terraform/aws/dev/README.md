@@ -6,8 +6,8 @@ Runs anomaly-alerts in account `370767313925` (us-east-1) as one Lambda function
 | --- | --- | --- |
 | `anomaly-run` | every 5 minutes | `{"command": "run"}` |
 | `routine-heartbeat` | 00:00, 06:00, 12:00, 18:00 | `{"command": "routine", "kind": "heartbeat"}` |
-| `routine-digest` | 09:00 | `{"command": "routine", "kind": "digest"}` |
-| `routine-cost` | 09:30 | `{"command": "routine", "kind": "cost"}` |
+| `routine-digest` | 07:00 | `{"command": "routine", "kind": "digest"}` |
+| `routine-cost` | 07:30 | `{"command": "routine", "kind": "cost"}` |
 | `routine-hygiene` | Mondays 09:45 | `{"command": "routine", "kind": "hygiene"}` |
 | `routine-weekly` | Mondays 09:55 | `{"command": "routine", "kind": "weekly"}` |
 

@@ -161,11 +161,11 @@ class CloudConfigTests(unittest.TestCase):
         self.assertEqual(azure, {"heartbeat": 4, "digest": 4, "cost": 34})
         gcp = (TERRAFORM / "gcp" / "dev" / "jobs.tf").read_text()
         self.assertEqual(
-            re.findall(r'schedule = "(\d+) (?:\*/6|9) \* \* \*"', gcp), ["2", "2", "32"]
+            re.findall(r'schedule = "(\d+) (?:\*/6|7) \* \* \*"', gcp), ["2", "2", "32"]
         )  # heartbeat, digest, cost
         aws = (TERRAFORM / "aws" / "dev" / "schedules.tf").read_text()
         self.assertIn('"cron(0 0/6 * * ? *)"', aws)
-        self.assertIn('"cron(30 9 * * ? *)"', aws)
+        self.assertIn('"cron(30 7 * * ? *)"', aws)
 
     def test_each_template_loads_with_the_expected_metrics(self):
         for cloud, names in EXPECTED_METRICS.items():

@@ -10,11 +10,11 @@ locals {
       input    = { command = "routine", kind = "heartbeat" }
     }
     "routine-digest" = {
-      schedule = "cron(0 9 * * ? *)"
+      schedule = "cron(0 7 * * ? *)"
       input    = { command = "routine", kind = "digest" }
     }
     "routine-cost" = {
-      schedule = "cron(30 9 * * ? *)"
+      schedule = "cron(30 7 * * ? *)"
       input    = { command = "routine", kind = "cost" }
     }
     "routine-hygiene" = {

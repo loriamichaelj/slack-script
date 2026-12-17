@@ -6,8 +6,8 @@ Runs anomaly-alerts in `Azure subscription 1` (east us) as six Azure Container A
 | --- | --- | --- | --- |
 | `anomaly-run` | every 5 minutes | every 5 minutes | anomaly alerts |
 | `routine-heartbeat` | `4 4,5,10,11,16,17,22,23 * * *` | 00:04, 06:04, 12:04, 18:04 | `routine --kind heartbeat --local-hours 0,6,12,18` |
-| `routine-digest` | `4 13,14 * * *` | 09:04 | `routine --kind digest --local-hours 9` |
-| `routine-cost` | `34 13,14 * * *` | 09:34 | `routine --kind cost --local-hours 9` |
+| `routine-digest` | `4 11,12 * * *` | 07:04 | `routine --kind digest --local-hours 7` |
+| `routine-cost` | `34 11,12 * * *` | 07:34 | `routine --kind cost --local-hours 7` |
 | `routine-hygiene` | `49 13,14 * * 1` | Mondays 09:49 | `routine --kind hygiene --local-hours 9` |
 | `routine-weekly` | `59 13,14 * * 1` | Mondays 09:59 | `routine --kind weekly --local-hours 9` |
 

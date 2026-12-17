@@ -68,8 +68,8 @@ gcloud run jobs deploy routine-digest \
 | Job | Schedule | `--kind` |
 | --- | --- | --- |
 | `routine-heartbeat` | `2 */6 * * *` | `heartbeat` |
-| `routine-digest` | `2 9 * * *` | `digest` |
-| `routine-cost` | `32 9 * * *` | `cost` |
+| `routine-digest` | `2 7 * * *` | `digest` |
+| `routine-cost` | `32 7 * * *` | `cost` |
 | `routine-hygiene` | `47 9 * * 1` | `hygiene` |
 | `routine-weekly` | `57 9 * * 1` | `weekly` |
 
