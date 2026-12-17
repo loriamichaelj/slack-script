@@ -29,12 +29,12 @@ locals {
     }
     "routine-digest" = {
       args     = ["routine", "--kind", "digest", "--config", local.config_path]
-      schedule = "2 9 * * *"
+      schedule = "2 7 * * *"
       secrets  = local.routine_secrets
     }
     "routine-cost" = {
       args     = ["routine", "--kind", "cost", "--config", local.config_path]
-      schedule = "32 9 * * *"
+      schedule = "32 7 * * *"
       secrets  = local.routine_secrets
     }
     "routine-hygiene" = {

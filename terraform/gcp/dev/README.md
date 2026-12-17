@@ -6,8 +6,8 @@ Runs anomaly-alerts in `slack-anomaly-dev` as six Cloud Run jobs on Cloud Schedu
 | --- | --- | --- |
 | `anomaly-run` | every 10 minutes | anomaly alerts |
 | `routine-heartbeat` | 00:02, 06:02, 12:02, 18:02 | `routine --kind heartbeat` |
-| `routine-digest` | 09:02 | `routine --kind digest` |
-| `routine-cost` | 09:32 | `routine --kind cost` |
+| `routine-digest` | 07:02 | `routine --kind digest` |
+| `routine-cost` | 07:32 | `routine --kind cost` |
 | `routine-hygiene` | Mondays 09:47 | `routine --kind hygiene` |
 | `routine-weekly` | Mondays 09:57 | `routine --kind weekly` |
 

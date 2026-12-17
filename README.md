@@ -206,8 +206,8 @@ The jobs run on the same New York schedule on every cloud, except that the GCP a
 | --- | --- |
 | `run` | every 5 minutes on AWS and Azure, every 10 on GCP |
 | heartbeat | 00:00, 06:00, 12:00 and 18:00 |
-| digest | 09:00 daily |
-| cost | 09:30 daily |
+| digest | 07:00 daily |
+| cost | 07:30 daily |
 | hygiene and weekly | Mondays |
 
 The clouds' routine jobs start a few minutes apart, so they fill in one shared Slack message. Each `dev` README covers that root's own schedule, cost and teardown.

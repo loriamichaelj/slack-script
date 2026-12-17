@@ -69,8 +69,8 @@ aws scheduler create-schedule \
 | --- | --- | --- |
 | `anomaly-run` | `cron(0/5 * * * ? *)` | `{"command": "run"}` |
 | `routine-heartbeat` | `cron(0 0/6 * * ? *)` | `{"command": "routine", "kind": "heartbeat"}` |
-| `routine-digest` | `cron(0 9 * * ? *)` | `{"command": "routine", "kind": "digest"}` |
-| `routine-cost` | `cron(30 9 * * ? *)` | `{"command": "routine", "kind": "cost"}` |
+| `routine-digest` | `cron(0 7 * * ? *)` | `{"command": "routine", "kind": "digest"}` |
+| `routine-cost` | `cron(30 7 * * ? *)` | `{"command": "routine", "kind": "cost"}` |
 | `routine-hygiene` | `cron(45 9 ? * MON *)` | `{"command": "routine", "kind": "hygiene"}` |
 | `routine-weekly` | `cron(55 9 ? * MON *)` | `{"command": "routine", "kind": "weekly"}` |
 

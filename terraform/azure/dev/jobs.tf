@@ -18,12 +18,12 @@ locals {
       args     = ["routine", "--kind", "heartbeat", "--config", "inline", "--local-hours", "0,6,12,18"]
     }
     "routine-digest" = {
-      schedule = "4 13,14 * * *" # local 9
-      args     = ["routine", "--kind", "digest", "--config", "inline", "--local-hours", "9"]
+      schedule = "4 11,12 * * *" # local 7
+      args     = ["routine", "--kind", "digest", "--config", "inline", "--local-hours", "7"]
     }
     "routine-cost" = {
-      schedule = "34 13,14 * * *" # local 9, half past
-      args     = ["routine", "--kind", "cost", "--config", "inline", "--local-hours", "9"]
+      schedule = "34 11,12 * * *" # local 7, half past
+      args     = ["routine", "--kind", "cost", "--config", "inline", "--local-hours", "7"]
     }
     "routine-hygiene" = {
       schedule = "49 13,14 * * 1" # Mondays, local 9 (both UTC hours are still Monday)
