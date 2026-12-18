@@ -7,6 +7,9 @@ not reported yet is listed as waiting, which is also how a job that never ran sh
 
 A section's blocks carry the block id `<cloud>:<n>`, so a later job can tell them apart. The
 message's metadata names its report and slot, and holds each cloud's level for the overall status.
+It also lists the clouds whose section is incomplete, because some data could not be fetched: a
+later run of that cloud's job (see `done`) can then fill it in, and is never allowed to replace a
+complete section with an incomplete one.
 """
 
 from __future__ import annotations
@@ -90,6 +93,7 @@ def compose(
     sections: dict[str, list[dict]],
     levels: dict[str, str],
     expected: tuple[str, ...],
+    incomplete: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[dict, dict]:
     """The message and its metadata, from every cloud's section so far."""
     order = [p for p in expected if p in sections] + sorted(
@@ -113,14 +117,10 @@ def compose(
     text = f"{name} {_OVERALL.get(overall, 'OK')}: " + ", ".join(
         PROVIDER_LABELS.get(p, p) for p in order
     )
-    metadata = {
-        "event_type": EVENT_TYPE,
-        "event_payload": {
-            "kind": kind,
-            "slot": slot,
-            "levels": {p: levels.get(p, "ok") for p in order},
-        },
-    }
+    payload = {"kind": kind, "slot": slot, "levels": {p: levels.get(p, "ok") for p in order}}
+    if any(p in incomplete for p in order):
+        payload["incomplete"] = [p for p in order if p in incomplete]
+    metadata = {"event_type": EVENT_TYPE, "event_payload": payload}
     return {"text": text, "blocks": blocks}, metadata
 
 
@@ -145,6 +145,32 @@ def preview(
     return message
 
 
+def _merge(found: list[Found]) -> tuple[dict[str, list[dict]], dict[str, str], set[str]]:
+    """Every cloud's section, level and completeness so far. `found` is oldest first, so a
+    newer copy of a cloud's section wins."""
+    sections: dict[str, list[dict]] = {}
+    levels: dict[str, str] = {}
+    incomplete: set[str] = set()
+    for message in found:
+        own = split_sections(message.blocks)
+        sections.update(own)
+        levels.update(message.levels)
+        for cloud in own:
+            if cloud in message.incomplete:
+                incomplete.add(cloud)
+            else:
+                incomplete.discard(cloud)
+    return sections, levels, incomplete
+
+
+def done(bot: SlackBot, *, kind: str, provider: str, now: datetime, time_zone: str) -> bool:
+    """Whether this cloud's section of the slot's message is in and complete, so a retry of its
+    job has nothing left to do."""
+    found = bot.find(kind, slot_key(kind, now, time_zone), (now - _LOOK_BACK).timestamp())
+    sections, _, incomplete = _merge(found)
+    return provider in sections and provider not in incomplete
+
+
 def publish(
     bot: SlackBot,
     report: Report,
@@ -163,14 +189,19 @@ def publish(
     since = (now - _LOOK_BACK).timestamp()
     for attempt in range(ATTEMPTS):
         found = bot.find(kind, slot, since)
-        sections: dict[str, list[dict]] = {}
-        levels: dict[str, str] = {}
-        for message in found:  # oldest first, so a newer copy of a cloud's section wins
-            sections.update(split_sections(message.blocks))
-            levels.update(message.levels)
+        sections, levels, incomplete = _merge(found)
+        if report.incomplete and provider in sections and provider not in incomplete:
+            log.info(
+                "keeping the complete %s section already in the shared %s message", provider, kind
+            )
+            return
         sections[provider] = mine
         levels[provider] = report.level
-        message, metadata = compose(kind, slot, now, sections, levels, expected)
+        if report.incomplete:
+            incomplete.add(provider)
+        else:
+            incomplete.discard(provider)
+        message, metadata = compose(kind, slot, now, sections, levels, expected, incomplete)
         if found:
             bot.update(found[0].ts, message, metadata)
         else:
@@ -191,4 +222,13 @@ def publish(
     raise SlackError(f"could not keep the {provider} section in the shared {kind} message")
 
 
-__all__ = ["Found", "compose", "preview", "publish", "section_blocks", "slot_key", "split_sections"]
+__all__ = [
+    "Found",
+    "compose",
+    "done",
+    "preview",
+    "publish",
+    "section_blocks",
+    "slot_key",
+    "split_sections",
+]

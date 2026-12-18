@@ -111,7 +111,7 @@ Credentials come from each SDK's usual chain:
 
 ```text
 anomaly-alerts [run | routine] --config PATH [--kind KIND] [--only aws|azure|gcp]
-               [--local-hours H,H,...] [--dry-run] [--verbose]
+               [--local-hours H,H,...] [--unless-done] [--dry-run] [--verbose]
 ```
 
 | Command | What it does | Typical schedule |
@@ -126,6 +126,7 @@ anomaly-alerts [run | routine] --config PATH [--kind KIND] [--only aws|azure|gcp
 The other options:
 - `--only` limits a run to one cloud.
 - `--local-hours` exits quietly unless the hour in `slack.shared_message.time_zone` is one of the listed hours. Use it on hosts whose cron runs in UTC only.
+- `--unless-done` (routine only) exits quietly when this cloud's section of the shared message is already in and complete. Schedule the report a second or third time with it, and the later runs fill in a section an API was too busy to answer. They never replace a complete section with an incomplete one.
 
 Exit codes:
 - **0:** the run succeeded.

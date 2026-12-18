@@ -27,6 +27,7 @@ class Report:
     body: list[dict]  # the blocks under the title
     text: str  # plain-text fallback for notifications
     detail: str = ""  # what it covers, such as the day a cost report is for
+    incomplete: bool = False  # some of it could not be fetched, so a later run may fill it in
 
     @property
     def title(self) -> str:

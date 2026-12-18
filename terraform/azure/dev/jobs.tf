@@ -21,9 +21,12 @@ locals {
       schedule = "4 11,12 * * *" # local 7
       args     = ["routine", "--kind", "digest", "--config", "inline", "--local-hours", "7"]
     }
+    # Cost Management often answers 429 for minutes at a time, so the cost report runs three
+    # times, ten minutes apart. --unless-done makes the later runs fill in Azure's section only
+    # when it is missing or incomplete, and do nothing once it is in.
     "routine-cost" = {
-      schedule = "34 11,12 * * *" # local 7, half past
-      args     = ["routine", "--kind", "cost", "--config", "inline", "--local-hours", "7"]
+      schedule = "34,44,54 11,12 * * *" # local 7, half past, then retried twice
+      args     = ["routine", "--kind", "cost", "--config", "inline", "--local-hours", "7", "--unless-done"]
     }
     "routine-hygiene" = {
       schedule = "49 13,14 * * 1" # Mondays, local 9 (both UTC hours are still Monday)
