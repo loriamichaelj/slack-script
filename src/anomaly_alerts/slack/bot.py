@@ -29,6 +29,7 @@ class Found:
     ts: str
     blocks: list[dict]
     levels: dict[str, str] = field(default_factory=dict)  # each cloud's level, from the metadata
+    incomplete: frozenset[str] = frozenset()  # clouds whose section is missing some data
 
 
 class SlackBot:
@@ -115,11 +116,13 @@ class SlackBot:
                 and payload.get("slot") == slot
             ):
                 levels = payload.get("levels")
+                incomplete = payload.get("incomplete")
                 found.append(
                     Found(
                         message["ts"],
                         message.get("blocks") or [],
                         levels if isinstance(levels, dict) else {},
+                        frozenset(incomplete) if isinstance(incomplete, list) else frozenset(),
                     )
                 )
         return sorted(found, key=lambda f: float(f.ts))

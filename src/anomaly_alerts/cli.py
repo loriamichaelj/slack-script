@@ -79,6 +79,13 @@ def _parse(argv) -> argparse.Namespace:
         "it at every UTC hour that can be one of these, and daylight saving takes care of itself",
     )
     parser.add_argument(
+        "--unless-done",
+        action="store_true",
+        help="routine command only: exit quietly when this cloud's section of the shared message "
+        "is already in and complete. Lets a host retry the report later, after a cloud API was "
+        "too busy to answer, without repeating a report that went through",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print payloads, do not post or save state",
@@ -144,6 +151,26 @@ def _shared_publisher(cfg: config.Config, kind: str, dry_run: bool):
         )
 
     return publish
+
+
+def _already_done(cfg: config.Config, kind: str) -> bool:
+    """Whether this cloud's section of the shared message for this slot is in and complete. When
+    that cannot be told (no shared message, no token, Slack unreachable) the run goes ahead."""
+    settings = cfg.slack.shared_message
+    token = os.environ.get(settings.bot_token_env, "") if settings else ""
+    if not token:
+        return False
+    try:
+        return shared.done(
+            bot.SlackBot(token, settings.channel),
+            kind=kind,
+            provider=settings.cloud,
+            now=_now(),
+            time_zone=settings.time_zone,
+        )
+    except client.SlackError as exc:
+        log.warning("could not read the shared %s message, running anyway: %s", kind, exc)
+        return False
 
 
 def _alert_threads(cfg: config.Config, dry_run: bool):
@@ -217,6 +244,13 @@ def main(argv=None) -> int:
             client.post(webhook, payload)
 
     if is_routine:
+        if args.unless_done and not args.dry_run and _already_done(cfg, args.kind):
+            log.info(
+                "the %s section of the shared %s message is complete: nothing to do",
+                cfg.slack.shared_message.cloud,
+                args.kind,
+            )
+            return 0
         pool = (
             CostProviderPool()
             if args.kind in ("cost", "weekly")

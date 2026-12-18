@@ -106,7 +106,7 @@ def azure_routine_jobs():
         cron = re.search(r'schedule = "(\S+) (\S+) \* \* \*"', block)
         hours = re.search(r'"--local-hours", "([\d,]+)"', block)
         jobs[name] = (
-            int(cron.group(1)),
+            int(cron.group(1).split(",")[0]),  # the first run; any others are retries
             {int(h) for h in cron.group(2).split(",")},
             {int(h) for h in hours.group(1).split(",")},
         )

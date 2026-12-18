@@ -22,6 +22,7 @@ from anomaly_alerts.slack.client import SlackError
 NOON = datetime(2026, 11, 19, 17, 0, tzinfo=UTC)
 CLOUDS = ("aws", "azure", "gcp")
 ZONE = "America/New_York"
+BOT_ENV = {"SLACK_WEBHOOK_URL": "https://hooks.example/x", "SLACK_BOT_TOKEN": "xoxb-token"}
 
 
 def report(level="ok", label="OK", detail="", text="x"):
@@ -44,7 +45,11 @@ class FakeBot:
         for ts, m in self.messages.items():
             payload = m["metadata"]["event_payload"]
             if payload["kind"] == kind and payload["slot"] == slot:
-                found.append(Found(ts, m["blocks"], payload["levels"]))
+                found.append(
+                    Found(
+                        ts, m["blocks"], payload["levels"], frozenset(payload.get("incomplete", []))
+                    )
+                )
         return sorted(found, key=lambda f: float(f.ts))
 
     def post(self, message, metadata):
@@ -285,6 +290,22 @@ class SlackBotTests(unittest.TestCase):
         self.assertIn(b"include_all_metadata=true", request.data)
         self.assertEqual(request.get_header("Authorization"), "Bearer xoxb-secret")
 
+    def test_find_reads_which_sections_are_incomplete(self):
+        payload = {
+            "kind": "cost",
+            "slot": "s",
+            "levels": {"azure": "warning"},
+            "incomplete": ["azure"],
+        }
+        reply = {
+            "ok": True,
+            "messages": [
+                {"ts": "1.0", "metadata": {"event_type": EVENT_TYPE, "event_payload": payload}}
+            ],
+        }
+        (found,) = self.bot([reply]).find("cost", "s", 0)
+        self.assertEqual(found.incomplete, frozenset({"azure"}))
+
     def test_post_update_and_delete_send_json_to_the_channel(self):
         bot = self.bot([{"ok": True, "ts": "9.0"}, {"ok": True}, {"ok": True}])
         self.assertEqual(bot.post({"text": "t", "blocks": []}, {"event_type": "e"}), "9.0")
@@ -414,6 +435,67 @@ class RoutineDeliveryTests(unittest.TestCase):
         self.assertEqual((result.posted, result.post_errors, result.ok), (0, 1, False))
 
 
+class IncompleteSectionTests(unittest.TestCase):
+    """A section an API was too busy to fill in can be filled in by a later run of the job."""
+
+    def incomplete(self):
+        return blocks.Report(
+            "Heartbeat", "DEGRADED", "warning", report().body, "x", incomplete=True
+        )
+
+    def done(self, bot, provider="azure"):
+        return shared.done(bot, kind="heartbeat", provider=provider, now=NOON, time_zone=ZONE)
+
+    def payload(self, bot):
+        (message,) = bot.messages.values()
+        return message["metadata"]["event_payload"]
+
+    def test_an_incomplete_section_is_listed_in_the_metadata(self):
+        bot = FakeBot()
+        publish(bot, "aws", report())
+        publish(bot, "azure", self.incomplete())
+        self.assertEqual(self.payload(bot)["incomplete"], ["azure"])
+        self.assertFalse(self.done(bot))
+        self.assertTrue(self.done(bot, "aws"))
+
+    def test_a_later_complete_run_fills_it_in(self):
+        bot = FakeBot()
+        publish(bot, "azure", self.incomplete())
+        publish(bot, "azure", report(), now=NOON + timedelta(minutes=10))
+        self.assertNotIn("incomplete", self.payload(bot))
+        self.assertEqual(self.payload(bot)["levels"], {"azure": "ok"})
+        self.assertTrue(self.done(bot))
+
+    def test_an_incomplete_run_never_replaces_a_complete_section(self):
+        bot = FakeBot()
+        publish(bot, "azure", report())
+        bot.calls.clear()
+        publish(bot, "azure", self.incomplete(), now=NOON + timedelta(minutes=10))
+        self.assertEqual(bot.calls, ["find"])
+        self.assertEqual(self.payload(bot)["levels"], {"azure": "ok"})
+        self.assertTrue(self.done(bot))
+
+    def test_a_missing_section_is_not_done(self):
+        bot = FakeBot()
+        publish(bot, "aws", report())
+        self.assertFalse(self.done(bot))
+
+    def test_a_routine_with_fetch_errors_posts_an_incomplete_report(self):
+        published = []
+        result = routine.RoutineResult(fetch_errors=1)
+        routine._post(lambda p: None, report(), NOON, result, "x", lambda r, n: published.append(r))
+        self.assertTrue(published[0].incomplete)
+        routine._post(
+            lambda p: None,
+            report(),
+            NOON,
+            routine.RoutineResult(),
+            "x",
+            lambda r, n: published.append(r),
+        )
+        self.assertFalse(published[1].incomplete)
+
+
 class SharedCliTests(unittest.TestCase):
     YAML = """
 slack:
@@ -473,6 +555,46 @@ metrics:
             (kwargs["kind"], kwargs["provider"], kwargs["expected"]),
             ("heartbeat", "aws", ("aws", "azure", "gcp")),
         )
+
+
+class UnlessDoneTests(unittest.TestCase):
+    """--unless-done lets a host retry a routine report without repeating one that went through."""
+
+    YAML = SharedCliTests.YAML
+    setUp = SharedCliTests.setUp
+    run_cli = SharedCliTests.run_cli
+
+    def run_unless_done(self, done):
+        with (
+            mock.patch.object(cli.shared, "done", **done) as check,
+            mock.patch.object(cli.shared, "publish") as publish,
+        ):
+            code, _ = self.run_cli(BOT_ENV, "routine", "--config", str(self.path), "--unless-done")
+        return code, check, publish
+
+    def test_a_complete_section_skips_the_run(self):
+        code, check, publish = self.run_unless_done({"return_value": True})
+        self.assertEqual(code, 0)
+        self.assertEqual(check.call_args.kwargs["provider"], "aws")
+        publish.assert_not_called()
+
+    def test_a_missing_or_incomplete_section_runs(self):
+        code, _, publish = self.run_unless_done({"return_value": False})
+        self.assertEqual(code, 0)
+        publish.assert_called_once()
+
+    def test_when_slack_cannot_say_the_run_goes_ahead(self):
+        code, _, publish = self.run_unless_done({"side_effect": SlackError("down")})
+        self.assertEqual(code, 0)
+        publish.assert_called_once()
+
+    def test_without_the_option_nothing_is_checked(self):
+        with (
+            mock.patch.object(cli.shared, "done") as check,
+            mock.patch.object(cli.shared, "publish"),
+        ):
+            self.run_cli(BOT_ENV, "routine", "--config", str(self.path))
+        check.assert_not_called()
 
 
 class LocalHoursTests(unittest.TestCase):

@@ -214,6 +214,8 @@ def _post(
 ) -> None:
     """Post the report to the shared message when there is one, else (or if that fails, so the
     report is not lost) to the webhook as this cloud's own message."""
+    if result.fetch_errors:
+        report = replace(report, incomplete=True)
     try:
         if publish is not None:
             try:
